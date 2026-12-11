@@ -32,3 +32,11 @@ test("generated code cannot close its script element or edit missing elements", 
   const unsafe = {...motion,motion:{css:"",script:'"</script><script>"'}};
   assert.throws(() => patchSource(source,[[unsafe]],dependencies),/supported CSS or JavaScript/);
 });
+
+test("adding the dashboard image writes one real image in the hero", () => {
+  const image = {target:"hero",image:"northwind-dashboard"};
+  const result = patchSource(source,[[image],[image]],dependencies);
+  assert.equal(result.match(/data-feedback-hero-image/g)?.length,1);
+  assert.match(result, /<img[^>]+northwind-dashboard\.jpg[^>]+><\/header>/);
+  assert.match(result, /Understand your product, finally\.<\/h1>/);
+});

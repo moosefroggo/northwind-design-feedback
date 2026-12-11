@@ -1,5 +1,4 @@
 import {randomBytes} from "node:crypto";
-import {Sandbox} from "@vercel/sandbox";
 import "../public/config.js";
 
 const backend = globalThis.NORTHWIND_CONFIG;
@@ -8,7 +7,7 @@ const localOrigin = "http://127.0.0.1:5173";
 const allowedOrigins = new Set([productionOrigin,localOrigin]);
 const contentPolicy = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src https://fonts.gstatic.com", "img-src data:", "base-uri 'none'", "form-action 'none'",
+  "font-src https://fonts.gstatic.com", "img-src data: " + productionOrigin, "base-uri 'none'", "form-action 'none'",
   "frame-ancestors " + [productionOrigin,localOrigin].join(" ")
 ].join("; ");
 
@@ -55,6 +54,7 @@ export default async function handler(request,response) {
     if (!result.ok) return response.status(result.status).json({error:draft.error || "Supabase could not prepare the motion preview."});
     if (typeof draft.html !== "string" || draft.html.length > 500_000) return response.status(502).json({error:"The edited source could not be previewed."});
 
+    const {Sandbox} = await import("@vercel/sandbox");
     sandbox = await Sandbox.create({runtime:"node22",ports:[3000],timeout:300_000,networkPolicy:"deny-all"});
     const key = randomBytes(24).toString("hex");
     await sandbox.writeFiles([

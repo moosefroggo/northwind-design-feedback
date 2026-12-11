@@ -1,3 +1,4 @@
+import {heroImageMarkup, isHeroImage} from "./hero-image.js";
 import {isMotion, motionSource, validateMotion} from "./motion.js";
 import {validatePatch} from "./patch.js";
 
@@ -19,6 +20,7 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
 
   const combined = new Map();
   const motions = new Map();
+  let image;
   for (const batch of operations) {
     if (!Array.isArray(batch) || !batch.length) throw new Error("Invalid edit batch.");
     const ordinary = [];
@@ -27,6 +29,10 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
         const {target,motion} = validateMotion(operation);
         if (!targets.has(target)) throw new Error("The animated element is absent from source.");
         motions.set(target,motion);
+      } else if (isHeroImage(operation)) {
+        const hero = targets.get("hero")?.node.sourceCodeLocation.endTag;
+        if (!hero) throw new Error("The Northwind hero is missing from source.");
+        image = [hero.startOffset,hero.startOffset,heroImageMarkup(operation)];
       } else {
         ordinary.push(operation);
       }
@@ -36,7 +42,7 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
       combined.set(patch.target, {...previous, ...patch, styles:{...previous.styles,...patch.styles}});
     }
   }
-  const replacements = [];
+  const replacements = image ? [image] : [];
   for (const id of motions.keys()) {
     const tag = targets.get(id).node.sourceCodeLocation.startTag;
     replacements.push([tag.endOffset - 1,tag.endOffset - 1,' data-feedback-motion']);

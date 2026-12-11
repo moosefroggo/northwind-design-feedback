@@ -1,3 +1,4 @@
+import {heroImageAttributes, heroImageMarkup, isHeroImage} from "../supabase/functions/_shared/hero-image.js";
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
 import {isMotion} from "../supabase/functions/_shared/motion.js";
@@ -143,7 +144,16 @@ frame.src = new URL("northwind.html", window.location.href).href;
 function verify(patch) { return validatePatch(patch, targets, (property,value) => CSS.supports(property,value)); }
 
 function apply(patch) {
-  for (const operation of verify(patch)) {
+  const ordinary = patch.filter((operation) => !isHeroImage(operation));
+  for (const operation of patch.filter(isHeroImage)) {
+    heroImageMarkup(operation);
+    const {element} = targets.get(operation.target);
+    if (element.querySelector("[data-feedback-hero-image]")) continue;
+    const image = element.ownerDocument.createElement("img");
+    for (const [name,value] of Object.entries(heroImageAttributes)) image.setAttribute(name,value);
+    element.append(image);
+  }
+  for (const operation of ordinary.length ? verify(ordinary) : []) {
     const {element} = targets.get(operation.target);
     if (operation.text !== undefined) element.textContent = operation.text;
     for (const [property,value] of Object.entries(operation.styles || {})) element.style.setProperty(property,value);
@@ -151,6 +161,7 @@ function apply(patch) {
 }
 
 function render() {
+  targets.get("hero")?.element.querySelector("[data-feedback-hero-image]")?.remove();
   for (const [id,{element,canReplaceText}] of targets) {
     const original = originals.get(id);
     if (canReplaceText && element.textContent !== original.text) element.textContent = original.text;
@@ -182,7 +193,8 @@ function render() {
     edit.patch.map((op) => [`[data-eid="${op.target}"]`,
       ...Object.entries(op.styles || {}).map(([k,v]) => `  ${k}: ${v};`),
       ...(op.text === undefined ? [] : ["  text = " + JSON.stringify(op.text)]),
-      ...(isMotion(op) ? [op.motion.css,op.motion.script] : [])
+      ...(isMotion(op) ? [op.motion.css,op.motion.script] : []),
+      ...(isHeroImage(op) ? [heroImageMarkup(op)] : [])
     ].join("\n")).join("\n")
   ).join("\n\n");
   const canSave = !!(session && user && !user.is_anonymous && user.id === session.owner_id);
@@ -297,14 +309,19 @@ $("feedback").addEventListener("submit", async (event) => {
   busy = true;
   render();
   try {
-    let patch = localPatch(feedback,target);
+    const heroImageRequest = /^(?:please )?(?:add|insert|place) (?:an? |the )?(?:image|photo|picture|dashboard screenshot) (?:in|into|to|inside) (?:the )?hero(?: (?:area|section))?[.!]?$/i.test(feedback);
+    if (heroImageRequest && targets.get("hero")?.element.querySelector("[data-feedback-hero-image]")) {
+      status("The hero already has the Northwind dashboard image.");
+      return;
+    }
+    let patch = heroImageRequest ? [{target:"hero",image:"northwind-dashboard"}] : localPatch(feedback,target);
     let route = "rule";
     let previewUrl;
     if (patch) {
       try {
         const before = [target.textContent,target.style.cssText];
         apply(patch);
-        if (before[0] === target.textContent && before[1] === target.style.cssText) throw new Error();
+        if (!heroImageRequest && before[0] === target.textContent && before[1] === target.style.cssText) throw new Error();
       } catch { patch = null; }
     }
     if (!patch) {
