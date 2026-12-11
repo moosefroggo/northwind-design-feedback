@@ -184,9 +184,8 @@ $("feedback").addEventListener("submit", async (event) => {
       apply(patch);
     }
     const elapsed = Math.round(performance.now() - started);
-    status(`Preview updated in ${elapsed} ms${cloud ? " · Syncing…" : ""}`);
-    if (cloud) {
-      if (!session) throw new Error("Reconnect to save your shared edit.");
+    status(`Preview updated in ${elapsed} ms${session ? " · Syncing…" : ""}`);
+    if (cloud && session) {
       const {error} = await cloud.rpc("append_feedback_edit",{
         edit_id:id,link_id:session.id,base_revision:base,body:feedback,engine:route,operations:patch
       });
@@ -222,14 +221,12 @@ $("credentials").addEventListener("submit",async (event) => {
   try {
     const {data,error} = await cloud.auth.signInWithPassword({email:$("email").value,password:$("password").value});
     if (error) throw error;
+    const ownsGuestSession = user?.is_anonymous && session?.owner_id === user.id;
     user = data.user;
-    // Reuse an explicitly shared session, or create a new owner session after sign-in.
-    if (user.id !== session?.owner_id && user.id !== userFromLink) {
-      if (createdAsGuest) {
-        const page = new URL(location.href);
-        page.searchParams.delete("session");
-        history.replaceState(null,"",page);
-      }
+    if (ownsGuestSession) {
+      const page = new URL(location.href);
+      page.searchParams.delete("session");
+      history.replaceState(null,"",page);
     }
     await openSession();
     $("login").close();
@@ -250,9 +247,6 @@ $("save").addEventListener("click",async () => {
   finally { busy = false; render(); }
 });
 
-const arrivedWithLink = new URL(location.href).searchParams.has("session");
-let createdAsGuest = false;
-let userFromLink;
 if (cloud) {
   (async () => {
     try {
@@ -264,13 +258,11 @@ if (cloud) {
         if (guest.error) throw guest.error;
         user = guest.data.user;
       }
-      createdAsGuest = !arrivedWithLink && user.is_anonymous;
-      userFromLink = arrivedWithLink ? user.id : undefined;
       await openSession();
     } catch (error) {
       $("connection").textContent = "Sync unavailable";
       $("account").hidden = false;
-      status(error.message,true);
+      status("Local preview is ready. Sign in to connect the shared session.");
     } finally { loading = false; render(); }
   })();
 } else {

@@ -38,7 +38,7 @@ grant all on public.feedback_sessions, public.feedback_members, public.feedback_
 create policy self_membership on public.feedback_members for select to authenticated
   using (user_id = (select auth.uid()));
 create policy member_sessions on public.feedback_sessions for select to authenticated
-  using (exists(select 1 from public.feedback_members m where m.session_id = id and m.user_id = (select auth.uid())));
+  using (exists(select 1 from public.feedback_members m where m.session_id = feedback_sessions.id and m.user_id = (select auth.uid())));
 create policy member_edits on public.feedback_edits for select to authenticated
   using (exists(select 1 from public.feedback_members m where m.session_id = feedback_edits.session_id and m.user_id = (select auth.uid())));
 
