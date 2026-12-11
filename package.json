@@ -1,0 +1,8 @@
+{
+  "name": "northwind-feedback",
+  "private": true,
+  "type": "module",
+  "scripts": {"dev":"vite --host 127.0.0.1", "build":"vite build", "test":"node --test"},
+  "dependencies":{"@supabase/supabase-js":"^2", "css-tree":"^3", "parse5":"^8"},
+  "devDependencies":{"vite":"^7"}
+}

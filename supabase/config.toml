@@ -1,0 +1,10 @@
+project_id = "northwind-feedback"
+
+[auth]
+enable_anonymous_sign_ins = true
+
+[functions.generate-patch]
+verify_jwt = false
+
+[functions.save-to-code]
+verify_jwt = false
