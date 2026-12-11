@@ -24,6 +24,7 @@ function status(text, error = false, outside = false) {
   clearTimeout(statusTimer);
   $("status").textContent = "";
   $("feedback-status").textContent = "";
+  $("feedback-sign-in").hidden = true;
   notice.textContent = text;
   notice.classList.toggle("error", error);
   if (notice === $("status")) statusTimer = setTimeout(() => { notice.textContent = ""; }, 3500);
@@ -250,8 +251,17 @@ $("feedback").addEventListener("submit", async (event) => {
       } catch { patch = null; }
     }
     if (!patch) {
+      if (/^(?:please )?(?:animate\b|(?:add|apply|create) (?:an? )?animation\b)/i.test(feedback)) {
+        throw new Error("Animation edits aren’t supported yet. Try text, color, size, or spacing.");
+      }
       if (!cloud) throw new Error("Hosted model setup is pending. Try “make it bigger” or “rounder corners” for now.");
-      if (!session) throw new Error("Reconnect to the shared session to use the hosted model.");
+      if (!session) {
+        if (user) throw new Error("Couldn’t reach the shared session. Reload and try again.");
+        status("Sign in to use the hosted model.",true);
+        $("feedback-sign-in").hidden = false;
+        positionComposer();
+        return;
+      }
       route = "model";
       status("Generating an edit…");
       const elements = [...targets].map(([id,{element,canReplaceText}]) =>
@@ -296,7 +306,12 @@ $("share").addEventListener("click",async () => {
     status("Session link copied.");
   } catch { status("Copy the session link from the browser address bar.",true); }
 });
-$("account").addEventListener("click",() => $("login").showModal());
+function showLogin() {
+  $("login-status").textContent = "";
+  $("login").showModal();
+}
+$("account").addEventListener("click",showLogin);
+$("feedback-sign-in").addEventListener("click",showLogin);
 $("close-login").addEventListener("click",() => $("login").close());
 $("credentials").addEventListener("submit",async (event) => {
   event.preventDefault();
@@ -315,6 +330,7 @@ $("credentials").addEventListener("submit",async (event) => {
     await openSession();
     $("login").close();
     $("password").value = "";
+    if (!composer.hidden) status("Signed in. Press Enter to apply your feedback.");
   } catch (error) { $("login-status").textContent = error.message; }
   finally { if (submit) submit.disabled = false; }
 });
