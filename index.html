@@ -11,6 +11,13 @@
   <main aria-label="Page preview">
     <iframe id="preview" title="Editable Northwind page" sandbox="allow-same-origin"></iframe>
   </main>
+  <section id="motion-stage" aria-label="Isolated motion preview" hidden>
+    <iframe id="motion-frame" title="Motion preview" sandbox="allow-scripts"></iframe>
+    <div class="motion-toolbar">
+      <button id="restart-motion" type="button">Replay</button>
+      <button id="close-motion" type="button">Back to editing</button>
+    </div>
+  </section>
   <button id="log-toggle" type="button" title="Changelog (press / to give feedback)" aria-label="Changelog" aria-controls="changelog" aria-expanded="false">
     <span aria-hidden="true" class="log-icon"></span><span id="change-count" hidden></span>
   </button>
@@ -21,6 +28,7 @@
     <details id="source" hidden><summary>View source changes</summary><pre id="diff"></pre></details>
     <footer>
       <div class="actions">
+        <button id="preview-motion" type="button" hidden>Preview motion</button>
         <button id="save" type="button" disabled>Save to code</button>
         <a id="commit" hidden target="_blank" rel="noopener noreferrer">Open commit</a>
       </div>

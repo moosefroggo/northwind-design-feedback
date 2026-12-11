@@ -1,5 +1,6 @@
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
+import {isMotion} from "../supabase/functions/_shared/motion.js";
 import {localPatch, statValueTarget} from "./rules.js";
 import "./styles.css";
 
@@ -12,7 +13,7 @@ const repo = import.meta.env.VITE_GITHUB_REPO || configuration.repository;
 const cloud = url && key ? createClient(url, key) : null;
 const targets = new Map();
 const originals = new Map();
-let selected, hovered, user, session, channel, requestedSession;
+let selected, hovered, user, session, channel, requestedSession, motionUrl;
 let edits = [], busy = false, loading = !!cloud, syncVersion = 0;
 
 const composer = $("feedback");
@@ -90,6 +91,7 @@ function closeComposer() {
 
 function shortcut(event) {
   if (event.key === "Escape") {
+    if (!$("motion-stage").hidden) { closeMotion(); return; }
     if (!composer.hidden && !busy) { closeComposer(); frame.focus(); }
     else if (!changelog.hidden) toggleLog(false,true);
     return;
@@ -156,7 +158,10 @@ function render() {
     else element.setAttribute("style",original.style);
   }
   if (targets.size > 0) for (const edit of edits) {
-    try { apply(edit.patch); } catch { /* Invalid historical rows cannot change the preview. */ }
+    try {
+      const stylesAndText = edit.patch.filter((operation) => !isMotion(operation));
+      if (stylesAndText.length) apply(stylesAndText);
+    } catch { /* Invalid historical rows cannot change the preview. */ }
   }
   const list = $("history");
   list.replaceChildren();
@@ -176,10 +181,13 @@ function render() {
   $("diff").textContent = edits.slice(-8).map((edit) =>
     edit.patch.map((op) => [`[data-eid="${op.target}"]`,
       ...Object.entries(op.styles || {}).map(([k,v]) => `  ${k}: ${v};`),
-      ...(op.text === undefined ? [] : ["  text = " + JSON.stringify(op.text)])
+      ...(op.text === undefined ? [] : ["  text = " + JSON.stringify(op.text)]),
+      ...(isMotion(op) ? [op.motion.css,op.motion.script] : [])
     ].join("\n")).join("\n")
   ).join("\n\n");
   const canSave = !!(session && user && !user.is_anonymous && user.id === session.owner_id);
+  $("preview-motion").hidden = !canSave || !edits.some((edit) => edit.patch.some(isMotion));
+  $("preview-motion").disabled = busy;
   $("save").disabled = busy || loading || !canSave || edits.length <= session?.saved_revision;
   $("apply").disabled = loading || busy || !selected;
   const commit = $("commit");
@@ -232,6 +240,54 @@ async function invoke(name, body) {
   throw new Error(details?.error || "The hosted service could not complete the request.");
 }
 
+const motionRequest = /^(?:please )?(?:animate\b|(?:add|apply|create|make) (?:.{0,60} )?(?:animation|motion|fade|slide|stagger)\b|(?:fade|slide|stagger|replay)\b)|\b(?:scroll-triggered|word by word|word-by-word|on (?:page )?load|on (?:hover|click|scroll))\b/i;
+
+async function requestMotion(action, revision, details = {}) {
+  const {data:{session:authSession}} = await cloud.auth.getSession();
+  if (!authSession) throw new Error("Sign in to edit source.");
+  const endpoint = import.meta.env.DEV ? "https://northwind-design-feedback.vercel.app/api/motion-preview" : "/api/motion-preview";
+  const response = await fetch(endpoint,{
+    method:"POST",signal:AbortSignal.timeout(65_000),
+    headers:{authorization:"Bearer " + authSession.access_token,"content-type":"application/json"},
+    body:JSON.stringify({action,sessionId:session.id,revision,...details})
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "The motion preview is temporarily unavailable.");
+  if (new URL(data.previewUrl).protocol !== "https:") throw new Error("The preview URL is invalid.");
+  return data;
+}
+
+function openMotion(url) {
+  motionUrl = url;
+  closeComposer();
+  toggleLog(false);
+  $("motion-frame").src = url;
+  $("motion-stage").hidden = false;
+  $("close-motion").focus();
+}
+
+function closeMotion() {
+  $("motion-stage").hidden = true;
+  $("motion-frame").removeAttribute("src");
+  frame.focus();
+}
+
+$("close-motion").addEventListener("click",closeMotion);
+$("restart-motion").addEventListener("click",() => { $("motion-frame").src = motionUrl; });
+
+$("preview-motion").addEventListener("click",async () => {
+  if (!session || busy) return;
+  busy = true;
+  status("Preparing motion preview…");
+  render();
+  try {
+    const {previewUrl} = await requestMotion("replay",edits.at(-1)?.revision || 0);
+    openMotion(previewUrl);
+    status("");
+  } catch (error) { status(error.message,true); }
+  finally { busy = false; render(); }
+});
+
 $("feedback").addEventListener("submit", async (event) => {
   event.preventDefault();
   const feedback = prompt.value.trim(), target = selected;
@@ -243,6 +299,7 @@ $("feedback").addEventListener("submit", async (event) => {
   try {
     let patch = localPatch(feedback,target);
     let route = "rule";
+    let previewUrl;
     if (patch) {
       try {
         const before = [target.textContent,target.style.cssText];
@@ -251,9 +308,6 @@ $("feedback").addEventListener("submit", async (event) => {
       } catch { patch = null; }
     }
     if (!patch) {
-      if (/^(?:please )?(?:animate\b|(?:add|apply|create) (?:an? )?animation\b)/i.test(feedback)) {
-        throw new Error("Animation edits aren’t supported yet. Try text, color, size, or spacing.");
-      }
       if (!cloud) throw new Error("Hosted model setup is pending. Try “make it bigger” or “rounder corners” for now.");
       if (!session) {
         if (user) throw new Error("Couldn’t reach the shared session. Reload and try again.");
@@ -263,17 +317,25 @@ $("feedback").addEventListener("submit", async (event) => {
         return;
       }
       route = "model";
-      status("Generating an edit…");
-      const elements = [...targets].map(([id,{element,canReplaceText}]) =>
-        ({id,canReplaceText,label:element.dataset.name,text:element.textContent.trim().slice(0,120)}));
-      const valueTarget = statValueTarget(feedback, target);
-      const modelTarget = valueTarget || target;
-      ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:modelTarget.dataset.eid,elements}));
-      patch = verify(patch);
-      if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
-        throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
+      if (motionRequest.test(feedback)) {
+        status("Writing motion code and preparing the preview…");
+        const draft = await requestMotion("generate",base,{feedback,target:target.dataset.eid});
+        patch = draft.patch;
+        if (!patch?.length || !patch.every(isMotion)) throw new Error("The motion draft was invalid.");
+        previewUrl = draft.previewUrl;
+      } else {
+        status("Generating an edit…");
+        const elements = [...targets].map(([id,{element,canReplaceText}]) =>
+          ({id,canReplaceText,label:element.dataset.name,text:element.textContent.trim().slice(0,120)}));
+        const valueTarget = statValueTarget(feedback, target);
+        const modelTarget = valueTarget || target;
+        ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:modelTarget.dataset.eid,elements}));
+        patch = verify(patch);
+        if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
+          throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
+        }
+        apply(patch);
       }
-      apply(patch);
     }
     const elapsed = Math.round(performance.now() - started);
     status(`Preview updated in ${elapsed} ms${session ? " · Syncing…" : ""}`);
@@ -290,7 +352,10 @@ $("feedback").addEventListener("submit", async (event) => {
     prompt.value = "";
     closeComposer();
     frame.focus();
-    status(`Preview updated in ${elapsed} ms`,false,true);
+    if (previewUrl) {
+      openMotion(previewUrl);
+      status("Motion draft ready. Review it before saving to code.",false,true);
+    } else status(`Preview updated in ${elapsed} ms`,false,true);
   } catch (error) {
     if (cloud && session) await refresh().catch(() => {});
     status(error.message,true);

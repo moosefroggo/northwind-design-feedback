@@ -1,3 +1,4 @@
+import {isMotion, motionSource, validateMotion} from "./motion.js";
 import {validatePatch} from "./patch.js";
 
 const attr = (node, name) => node.attrs?.find((item) => item.name === name)?.value;
@@ -17,13 +18,29 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
   visit(tree);
 
   const combined = new Map();
+  const motions = new Map();
   for (const batch of operations) {
-    for (const patch of validatePatch(batch, targets, supports)) {
+    if (!Array.isArray(batch) || !batch.length) throw new Error("Invalid edit batch.");
+    const ordinary = [];
+    for (const operation of batch) {
+      if (isMotion(operation)) {
+        const {target,motion} = validateMotion(operation);
+        if (!targets.has(target)) throw new Error("The animated element is absent from source.");
+        motions.set(target,motion);
+      } else {
+        ordinary.push(operation);
+      }
+    }
+    for (const patch of ordinary.length ? validatePatch(ordinary, targets, supports) : []) {
       const previous = combined.get(patch.target) || {};
       combined.set(patch.target, {...previous, ...patch, styles:{...previous.styles,...patch.styles}});
     }
   }
   const replacements = [];
+  for (const id of motions.keys()) {
+    const tag = targets.get(id).node.sourceCodeLocation.startTag;
+    replacements.push([tag.endOffset - 1,tag.endOffset - 1,' data-feedback-motion']);
+  }
   for (const [id, patch] of combined) {
     const {node} = targets.get(id);
     const location = node.sourceCodeLocation;
@@ -51,5 +68,5 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
   for (const [start,end,replacement] of replacements.sort((a,b) => b[0]-a[0])) {
     source = source.slice(0,start) + replacement + source.slice(end);
   }
-  return source;
+  return motionSource(source,motions);
 }
