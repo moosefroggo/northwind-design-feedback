@@ -40,3 +40,20 @@ test("adding the dashboard image writes one real image in the hero", () => {
   assert.match(result, /<img[^>]+northwind-dashboard\.jpg[^>]+><\/header>/);
   assert.match(result, /Understand your product, finally\.<\/h1>/);
 });
+
+test("a new button can be inserted next to an existing CTA and edited later", () => {
+  const insert = {target:"cta-secondary",insert:{id:"insert-test",tag:"button",position:"after",className:"pv-btn ghost",text:"Learn more"}};
+  const updated = patchSource(source,[[insert],[{target:"insert-test",text:"Meet the team"}]],dependencies);
+  assert.match(updated,/<button data-eid="insert-test"[^>]+>Meet the team<\/button>/);
+  assert.match(updated,/Watch the demo<\/button><button data-eid="insert-test"/);
+  assert.throws(() => patchSource(source,[[{...insert,target:"headline",insert:{...insert.insert,position:"inside-end"}}]],dependencies),/cannot be inserted/);
+});
+
+test("the dashboard has standalone source for nested edits", () => {
+  const dashboard = readFileSync(new URL("../public/layout.html",import.meta.url),"utf8");
+  const insertion = {target:"layout-toolbar",insert:{id:"insert-dashboard",tag:"button",position:"inside-end",text:"Schedule report"}};
+  const updated = patchSource(dashboard,[[insertion]],dependencies);
+  assert.match(updated,/Export CSV<\/button>\s*<button[^>]+>Schedule report<\/button>/);
+  assert.match(updated,/data-eid="layout-overview"/);
+  assert.match(updated,/data-eid="layout-table"/);
+});

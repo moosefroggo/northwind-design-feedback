@@ -1,11 +1,10 @@
 import {type DefaultTreeAdapterTypes, parse, serializeOuter} from "npm:parse5@8";
 import {generate, lexer, parse as parseCss} from "npm:css-tree@3.1.0";
 import {parse as parseScript} from "npm:acorn@8.15.0";
-import {authenticated, body, endpoint, HttpError, secret, uuid} from "../_shared/http.ts";
+import {authenticated, body, endpoint, HttpError, secret, sourceProject, uuid} from "../_shared/http.ts";
 import {isMotion, validateMotion} from "../_shared/motion.js";
 import {patchSource} from "../_shared/source.js";
 
-const sourcePath = "public/northwind.html";
 const sourceTools = {parse, parseCss, generateCss:generate, supports:(property:string,value:string) => !lexer.matchProperty(property,value).error};
 
 Deno.serve(endpoint(async (request) => {
@@ -14,7 +13,7 @@ Deno.serve(endpoint(async (request) => {
   if (!uuid.test(sessionId) || !Number.isInteger(revision) || revision < 0 || revision > 200 || !["generate","replay"].includes(action)) {
     throw new HttpError(400,"Select a valid session revision.");
   }
-  if (sessionId !== secret("DEMO_SESSION_ID") || user.email?.toLowerCase() !== secret("DEMO_OWNER_EMAIL").toLowerCase() || !user.email_confirmed_at) {
+  if (user.email?.toLowerCase() !== secret("DEMO_OWNER_EMAIL").toLowerCase() || !user.email_confirmed_at) {
     throw new HttpError(403,"Sign in as the owner and open the source-backed demo session.");
   }
   const {data:session} = await client.from("feedback_sessions").select("owner_id,revision").eq("id",sessionId).maybeSingle();
@@ -23,7 +22,7 @@ Deno.serve(endpoint(async (request) => {
   if (!permitted) throw new HttpError(429,"Wait a moment before requesting another preview.");
 
   const repo = secret("GITHUB_REPO");
-  const base = secret("GITHUB_BASE_COMMIT");
+  const {sourcePath,base} = sourceProject(sessionId);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[a-f0-9]{40}$/.test(base)) throw new HttpError(503,"Check the GitHub source configuration.");
   const [history, response] = await Promise.all([
     client.from("feedback_edits").select("patch").eq("session_id",sessionId).lte("revision",revision).order("revision"),
@@ -37,15 +36,19 @@ Deno.serve(endpoint(async (request) => {
   const file = await response.json();
   const source = new TextDecoder().decode(Uint8Array.from(atob(file.content.replace(/\s/g,"")), (character) => character.charCodeAt(0)));
   const patches = history.data.map((row) => row.patch);
+  function renderDraft() {
+    try { return patchSource(source,patches,sourceTools); }
+    catch (error) { throw new HttpError(422,error instanceof Error ? error.message : "Could not compile the saved edits."); }
+  }
   if (action === "replay") {
     if (!patches.some((patch) => patch.some(isMotion))) throw new HttpError(404,"This session has no motion edits.");
-    return {html:patchSource(source,patches,sourceTools)};
+    return {html:renderDraft()};
   }
   if (typeof feedback !== "string" || !feedback.trim() || feedback.length > 1000 || typeof target !== "string") {
     throw new HttpError(400,"Pick an element and describe the motion.");
   }
 
-  const rendered = patchSource(source,patches,sourceTools);
+  const rendered = renderDraft();
   const document = parse(rendered);
   function find(node:DefaultTreeAdapterTypes.Node):DefaultTreeAdapterTypes.Element | undefined {
     if ("attrs" in node && node.attrs.some((attr) => attr.name === "data-eid" && attr.value === target)) return node;

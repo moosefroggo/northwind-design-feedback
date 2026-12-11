@@ -1,9 +1,8 @@
 import {parse} from "npm:parse5@8";
 import {generate, lexer, parse as parseCss} from "npm:css-tree@3.1.0";
-import {authenticated, body, endpoint, HttpError, secret, uuid} from "../_shared/http.ts";
+import {authenticated, body, endpoint, HttpError, secret, sourceProject, uuid} from "../_shared/http.ts";
 import {patchSource} from "../_shared/source.js";
 
-const sourcePath = "public/northwind.html";
 const supports = (property: string, value: string) => !lexer.matchProperty(property, value).error;
 const decode = (value: string) => new TextDecoder().decode(Uint8Array.from(atob(value.replace(/\s/g, "")), (c) => c.charCodeAt(0)));
 const encode = (value: string) => btoa(Array.from(new TextEncoder().encode(value), (byte) => String.fromCharCode(byte)).join(""));
@@ -12,7 +11,7 @@ Deno.serve(endpoint(async (request) => {
   const {client, user, admin} = await authenticated(request);
   const {sessionId, revision} = await body(request);
   if (!uuid.test(sessionId) || !Number.isInteger(revision) || revision < 1 || revision > 200) throw new HttpError(400, "Select a revision to save.");
-  if (sessionId !== secret("DEMO_SESSION_ID") || user.email?.toLowerCase() !== secret("DEMO_OWNER_EMAIL").toLowerCase() || !user.email_confirmed_at) {
+  if (user.email?.toLowerCase() !== secret("DEMO_OWNER_EMAIL").toLowerCase() || !user.email_confirmed_at) {
     throw new HttpError(403, "Sign in as the demo owner and open the source-backed session.");
   }
   const {data:session} = await client.from("feedback_sessions").select("revision,saved_revision,saved_commit").eq("id",sessionId).maybeSingle();
@@ -20,8 +19,7 @@ Deno.serve(endpoint(async (request) => {
   if (session.saved_revision >= revision && session.saved_commit) return {commit:session.saved_commit, revision:session.saved_revision};
 
   const repo = secret("GITHUB_REPO");
-  const branch = secret("GITHUB_BRANCH", "design-edits");
-  const base = secret("GITHUB_BASE_COMMIT");
+  const {sourcePath,branch,base} = sourceProject(sessionId);
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^[a-f0-9]{40}$/.test(base)) throw new HttpError(503, "Check the GitHub repository and base commit settings.");
   const url = "https://api.github.com/repos/" + repo;
   async function github(path: string, options: RequestInit = {}) {

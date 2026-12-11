@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Northwind / Product overview</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{font:14px/1.45 "IBM Plex Sans",system-ui,sans-serif;color:#202922;background:#f2f3ee;--line:#dce3db;--muted:#546357;--green:#185544;--panel:#fefffc}
+    *{box-sizing:border-box}
+    body{margin:0}
+    button,select{font:inherit}
+    button{cursor:pointer}
+    .shell{min-height:100vh;display:grid;grid-template-columns:190px minmax(0,1fr);max-width:1570px;margin:auto}
+    .navigation{background:#19362e;color:#e1ede5;padding:24px 14px;display:flex;flex-direction:column;gap:23px}
+    .navigation header{display:flex;align-items:center;gap:9px;padding-inline:8px;font-size:17px;font-weight:700}
+    .brandmark{display:grid;place-items:center;background:#d7e7b4;color:#1c3a26;width:25px;height:25px;border-radius:4px}
+    .navigation nav{display:grid;gap:4px}
+    .navigation a{color:inherit;text-decoration:none;padding:9px 10px;border-radius:5px}
+    .navigation a[aria-current]{background:#31584a;color:#fff}
+    .team{margin-top:auto;border-top:1px solid #476557;padding:13px 8px 0}
+    .team span{display:block;color:#c1d3c5;font-size:12px}
+    .workspace{padding:clamp(16px,3vw,42px);min-width:0}
+    .topline,.panel-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+    .breadcrumbs,p{margin:0;color:var(--muted)}
+    h1,h2{margin:0;line-height:1.1}
+    h1{font-size:clamp(31px,4vw,53px);letter-spacing:-.043em;margin-top:6px}
+    h2{font-size:18px;letter-spacing:-.016em}
+    .toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+    button,select{border:1px solid #bbc9be;background:#fcfff9;border-radius:5px;color:#29392f;padding:7px 10px}
+    .export{background:var(--green);border-color:var(--green);color:white}
+    .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:23px}
+    .metric,.panel{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:15px}
+    .metric strong{display:block;font-size:29px;line-height:1.15;margin:6px 0;letter-spacing:-.035em}
+    .metric span{color:#215741;font-size:12px}
+    .overview{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:12px;margin-top:12px}
+    .tag{background:#eaf2e7;color:#285d46;padding:4px 7px;border-radius:4px;font-size:12px}
+    .panel-heading p{font-size:12px;margin-top:4px}
+    .histogram{list-style:none;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:clamp(6px,1.5vw,14px);padding:0;margin:20px 0 0}
+    .histogram li{display:grid;grid-template-rows:145px auto;text-align:center;gap:6px;color:var(--muted);font-size:11px}
+    .histogram b{height:var(--bar);align-self:end;background:#78a78a;border-radius:4px 4px 0 0}
+    .histogram li:nth-last-child(-n+2) b{background:#24644d}
+    .channel-list{margin:12px 0 0;padding:0;list-style:none}
+    .channel-list li{display:grid;grid-template-columns:1fr auto;gap:7px;padding:7px 0;border-bottom:1px solid var(--line)}
+    .channel-list li:last-child{border:0}
+    .channel-list li i{display:block;grid-column:1/-1;height:5px;background:linear-gradient(to right,#83a291 0 var(--share),#edf1ea var(--share));border-radius:6px}
+    .activity{margin-top:12px;overflow:auto}
+    table{width:100%;margin-top:12px;border-collapse:collapse;min-width:430px;text-align:left}
+    th,td{padding:8px 4px;border-bottom:1px solid var(--line)}
+    th{font-size:12px;color:var(--muted)}
+    tr:last-child td{border:0}
+    td:last-child,th:last-child{text-align:right}
+    @media(max-width:980px){.shell{grid-template-columns:125px minmax(0,1fr)}.navigation{padding:16px 9px}.overview{grid-template-columns:1fr}.histogram li{grid-template-rows:120px auto}}
+    @media(max-width:570px){.shell{display:block}.navigation{gap:8px}.navigation nav{display:flex;overflow:auto}.navigation a{padding:5px 8px;white-space:nowrap}.team{display:none}.metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.metric:last-child{grid-column:1/-1}.metric,.panel{padding:11px}.histogram li{grid-template-rows:95px auto}}
+  </style>
+</head>
+<body>
+  <main class="shell" data-eid="layout-shell" data-name="Dashboard layout">
+    <aside class="navigation" data-eid="layout-sidebar" data-name="Workspace sidebar">
+      <header><span class="brandmark" aria-hidden="true">N</span>Northwind</header>
+      <nav aria-label="Dashboard sections" data-eid="layout-navigation" data-name="Dashboard navigation">
+        <a href="#" aria-current="page">Overview</a><a href="#acquisition">Acquisition</a><a href="#recent">Activity</a>
+      </nav>
+      <div class="team">Product team<span>Production workspace</span></div>
+    </aside>
+    <section class="workspace" data-eid="layout-workspace" data-name="Dashboard workspace">
+      <header class="topline" data-eid="layout-header" data-name="Overview header">
+        <div><p class="breadcrumbs">Analytics / Overview</p><h1 data-eid="layout-title" data-name="Overview title">Product overview</h1></div>
+        <div class="toolbar" data-eid="layout-toolbar" data-name="Overview toolbar">
+          <select aria-label="Date range" data-eid="layout-range" data-name="Date filter"><option>Last 30 days</option><option>Last 7 days</option></select>
+          <button class="export" type="button" data-eid="layout-export" data-name="Export button">Export CSV</button>
+        </div>
+      </header>
+      <section class="metrics" aria-label="Key metrics" data-eid="layout-metrics" data-name="Metrics card grid">
+        <article class="metric" data-eid="layout-active-card" data-name="Active users card"><p>Active users</p><strong data-eid="layout-active-value" data-name="Active user count">24,891</strong><span>↑ 12.4% from prior period</span></article>
+        <article class="metric" data-eid="layout-conversion-card" data-name="Conversion card"><p>Signup conversion</p><strong data-eid="layout-conversion-value" data-name="Signup conversion value">8.6%</strong><span>↑ 0.8 percentage points</span></article>
+        <article class="metric" data-eid="layout-retention-card" data-name="Retention card"><p>Week 4 retention</p><strong data-eid="layout-retention-value" data-name="Retention percentage">42.1%</strong><span>↑ 3.2 percentage points</span></article>
+      </section>
+      <div class="overview" data-eid="layout-overview" data-name="Traffic and acquisition columns">
+        <section class="panel" data-eid="layout-traffic" data-name="Traffic chart panel">
+          <header class="panel-heading"><div><h2>Weekly traffic</h2><p>Unique visitors by week</p></div><span class="tag">Last 8 weeks</span></header>
+          <ol class="histogram" aria-label="Weekly traffic histogram" data-eid="layout-chart" data-name="Traffic chart bars">
+            <li aria-label="Week 1, 2,380"><b style="--bar:42%"></b>W1</li><li aria-label="Week 2, 2,720"><b style="--bar:53%"></b>W2</li>
+            <li aria-label="Week 3, 2,510"><b style="--bar:47%"></b>W3</li><li aria-label="Week 4, 3,051"><b style="--bar:65%"></b>W4</li>
+            <li aria-label="Week 5, 3,090"><b style="--bar:69%"></b>W5</li><li aria-label="Week 6, 2,920"><b style="--bar:60%"></b>W6</li>
+            <li aria-label="Week 7, 3,421"><b style="--bar:83%"></b>W7</li><li aria-label="Week 8, 3,851"><b style="--bar:95%"></b>W8</li>
+          </ol>
+        </section>
+        <section class="panel" id="acquisition" data-eid="layout-acquisition" data-name="Acquisition panel">
+          <header class="panel-heading"><div><h2>Acquisition</h2><p>Share of new users</p></div></header>
+          <ol class="channel-list" data-eid="layout-channels" data-name="Acquisition channel list">
+            <li>Organic search <b>43%</b><i style="--share:43%"></i></li>
+            <li>Direct <b>28%</b><i style="--share:28%"></i></li>
+            <li>Referrals <b>19%</b><i style="--share:19%"></i></li>
+            <li>Campaigns <b>10%</b><i style="--share:10%"></i></li>
+          </ol>
+        </section>
+      </div>
+      <section class="activity panel" id="recent" data-eid="layout-activity" data-name="Recent activity panel">
+        <header class="panel-heading"><div><h2>Recent activity</h2><p>Most frequent events across the workspace</p></div><button type="button" data-eid="layout-all-events" data-name="View all events button">View all events</button></header>
+        <table data-eid="layout-table" data-name="Events table"><thead><tr><th>Event</th><th>Source</th><th>Count</th></tr></thead><tbody>
+          <tr><td>Page viewed</td><td>Web app</td><td>9,834</td></tr><tr><td>Signup completed</td><td>Marketing site</td><td>2,149</td></tr><tr><td>Report exported</td><td>Web app</td><td>681</td></tr>
+        </tbody></table>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

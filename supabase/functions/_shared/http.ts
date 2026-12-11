@@ -57,3 +57,13 @@ export async function authenticated(request: Request) {
 }
 
 export const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+export function sourceProject(sessionId: string) {
+  if (sessionId === Deno.env.get("LAYOUT_SESSION_ID")) {
+    return {sourcePath:"public/layout.html",branch:"layout-edits",base:secret("LAYOUT_BASE_COMMIT")};
+  }
+  if (sessionId === Deno.env.get("DEMO_SESSION_ID")) {
+    return {sourcePath:"public/northwind.html",branch:secret("GITHUB_BRANCH","design-edits"),base:secret("GITHUB_BASE_COMMIT")};
+  }
+  throw new HttpError(403,"Open a source-backed session before editing code.");
+}

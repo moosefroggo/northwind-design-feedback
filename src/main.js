@@ -1,3 +1,4 @@
+import {insertionAllowed, insertionMarkup, isInsertion, validateInsertion} from "../supabase/functions/_shared/insert.js";
 import {heroImageAttributes, heroImageMarkup, isHeroImage} from "../supabase/functions/_shared/hero-image.js";
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
@@ -14,6 +15,8 @@ const repo = import.meta.env.VITE_GITHUB_REPO || configuration.repository;
 const cloud = url && key ? createClient(url, key) : null;
 const targets = new Map();
 const originals = new Map();
+const layoutView = new URL(location.href).searchParams.get("view") === "layout";
+const defaultTarget = layoutView ? "layout-title" : "headline";
 let selected, hovered, user, session, channel, requestedSession, motionUrl;
 let edits = [], busy = false, loading = !!cloud, syncVersion = 0;
 
@@ -99,7 +102,7 @@ function shortcut(event) {
   }
   if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
   event.preventDefault();
-  openComposer(hovered || selected || targets.get("headline")?.element, pointer);
+  openComposer(hovered || selected || targets.get(defaultTarget)?.element, pointer);
 }
 document.addEventListener("keydown", shortcut);
 document.addEventListener("pointermove", (event) => {
@@ -120,10 +123,7 @@ frame.addEventListener("load", () => {
   page.head.append(style);
   targets.clear();
   originals.clear();
-  for (const element of page.querySelectorAll("main [data-eid]")) {
-    targets.set(element.dataset.eid,{element,canReplaceText:element.childElementCount === 0});
-    originals.set(element.dataset.eid,{style:element.getAttribute("style"),text:element.textContent});
-  }
+  for (const element of page.querySelectorAll("main[data-eid], main [data-eid]")) registerTarget(element);
   page.addEventListener("pointermove", (event) => {
     trackPointer(event);
     hovered = event.target.closest("[data-eid]");
@@ -136,15 +136,43 @@ frame.addEventListener("load", () => {
     if (target) openComposer(target,event.detail ? {x:event.clientX,y:event.clientY} : null);
     else if (!busy) { closeComposer(); toggleLog(false); }
   });
-  select(targets.get("headline")?.element);
+  select(targets.get(defaultTarget)?.element);
   render();
 }, {once:true});
-frame.src = new URL("northwind.html", window.location.href).href;
+frame.src = new URL(layoutView ? "layout.html" : "northwind.html", window.location.href).href;
 
 function verify(patch) { return validatePatch(patch, targets, (property,value) => CSS.supports(property,value)); }
 
+function registerTarget(element) {
+  targets.set(element.dataset.eid,{element,canReplaceText:element.childElementCount === 0});
+  originals.set(element.dataset.eid,{style:element.getAttribute("style"),text:element.textContent});
+}
+
+function verifyDesignPatch(patch) {
+  if (!Array.isArray(patch) || !patch.length || patch.length > 8) throw new Error("The edit was empty.");
+  return patch.map((operation) => {
+    if (!isInsertion(operation)) return verify([operation])[0];
+    const checked = validateInsertion(operation);
+    const anchor = targets.get(checked.target)?.element;
+    if (!anchor || !insertionAllowed(anchor,checked.insert,(node) => node.localName,(node) => node.parentElement)) {
+      throw new Error("That location can’t contain the new element.");
+    }
+    return checked;
+  });
+}
+
 function apply(patch) {
-  const ordinary = patch.filter((operation) => !isHeroImage(operation));
+  const insertions = patch.filter(isInsertion);
+  const stylesAndText = patch.filter((operation) => !isInsertion(operation) && !isHeroImage(operation));
+  for (const operation of insertions) {
+    const checked = verifyDesignPatch([operation])[0];
+    const {target,insert} = checked;
+    if (targets.has(insert.id)) continue;
+    const anchor = targets.get(target).element;
+    const locations = {"inside-start":"afterbegin","inside-end":"beforeend",before:"beforebegin",after:"afterend"};
+    anchor.insertAdjacentHTML(locations[insert.position],insertionMarkup(insert));
+    registerTarget(frame.contentDocument.querySelector(`[data-eid="${insert.id}"]`));
+  }
   for (const operation of patch.filter(isHeroImage)) {
     heroImageMarkup(operation);
     const {element} = targets.get(operation.target);
@@ -153,7 +181,7 @@ function apply(patch) {
     for (const [name,value] of Object.entries(heroImageAttributes)) image.setAttribute(name,value);
     element.append(image);
   }
-  for (const operation of ordinary.length ? verify(ordinary) : []) {
+  for (const operation of stylesAndText.length ? verify(stylesAndText) : []) {
     const {element} = targets.get(operation.target);
     if (operation.text !== undefined) element.textContent = operation.text;
     for (const [property,value] of Object.entries(operation.styles || {})) element.style.setProperty(property,value);
@@ -161,6 +189,14 @@ function apply(patch) {
 }
 
 function render() {
+  const retainedInsertions = new Set(edits.flatMap((edit) => edit.patch.filter(isInsertion).map((operation) => operation.insert.id)));
+  for (const [id,{element}] of targets) {
+    if (id.startsWith("insert-") && !retainedInsertions.has(id)) {
+      element.remove();
+      targets.delete(id);
+      originals.delete(id);
+    }
+  }
   targets.get("hero")?.element.querySelector("[data-feedback-hero-image]")?.remove();
   for (const [id,{element,canReplaceText}] of targets) {
     const original = originals.get(id);
@@ -194,7 +230,8 @@ function render() {
       ...Object.entries(op.styles || {}).map(([k,v]) => `  ${k}: ${v};`),
       ...(op.text === undefined ? [] : ["  text = " + JSON.stringify(op.text)]),
       ...(isMotion(op) ? [op.motion.css,op.motion.script] : []),
-      ...(isHeroImage(op) ? [heroImageMarkup(op)] : [])
+      ...(isHeroImage(op) ? [heroImageMarkup(op)] : []),
+      ...(isInsertion(op) ? [`${op.insert.position} ${op.target}: ` + insertionMarkup(validateInsertion(op).insert)] : [])
     ].join("\n")).join("\n")
   ).join("\n\n");
   const canSave = !!(session && user && !user.is_anonymous && user.id === session.owner_id);
@@ -314,14 +351,20 @@ $("feedback").addEventListener("submit", async (event) => {
       status("The hero already has the Northwind dashboard image.");
       return;
     }
-    let patch = heroImageRequest ? [{target:"hero",image:"northwind-dashboard"}] : localPatch(feedback,target);
+    const buttonRequest = feedback.match(/^(?:please )?(?:add|insert) (?:another|a|one more) button(?: (?:called|named|labeled) ["“]([^"”]{1,70})["”])?[.!]?$/i);
+    const nearbyButton = buttonRequest && (target.localName === "button" ? target : [...target.querySelectorAll("button[data-eid]")].at(-1));
+    const buttonPatch = nearbyButton && [{
+      target:nearbyButton.dataset.eid,
+      insert:{id:"insert-" + crypto.randomUUID().slice(0,12),tag:"button",position:"after",text:buttonRequest[1] || "Learn more",className:nearbyButton.className || undefined}
+    }];
+    let patch = heroImageRequest && targets.has("hero") ? [{target:"hero",image:"northwind-dashboard"}] : buttonPatch || localPatch(feedback,target);
     let route = "rule";
     let previewUrl;
     if (patch) {
       try {
         const before = [target.textContent,target.style.cssText];
         apply(patch);
-        if (!heroImageRequest && before[0] === target.textContent && before[1] === target.style.cssText) throw new Error();
+        if (!heroImageRequest && !buttonPatch && before[0] === target.textContent && before[1] === target.style.cssText) throw new Error();
       } catch { patch = null; }
     }
     if (!patch) {
@@ -342,12 +385,19 @@ $("feedback").addEventListener("submit", async (event) => {
         previewUrl = draft.previewUrl;
       } else {
         status("Generating an edit…");
-        const elements = [...targets].map(([id,{element,canReplaceText}]) =>
-          ({id,canReplaceText,label:element.dataset.name,text:element.textContent.trim().slice(0,120)}));
+        const modelTarget = statValueTarget(feedback, target) || target;
+        const scoped = new Set([modelTarget.dataset.eid]);
+        for (let parent=modelTarget.parentElement?.closest("[data-eid]");parent;parent=parent.parentElement?.closest("[data-eid]")) {
+          scoped.add(parent.dataset.eid);
+        }
+        const elements = [...new Set([...scoped,...targets.keys()])].slice(0,32).map((id) => {
+          const {element,canReplaceText} = targets.get(id);
+          return {id,canReplaceText,label:element.dataset.name,text:element.textContent.trim().slice(0,120),
+            parent:element.parentElement?.closest("[data-eid]")?.dataset.eid,tag:element.localName,className:element.className};
+        });
         const valueTarget = statValueTarget(feedback, target);
-        const modelTarget = valueTarget || target;
         ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:modelTarget.dataset.eid,elements}));
-        patch = verify(patch);
+        patch = verifyDesignPatch(patch);
         if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
           throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
         }

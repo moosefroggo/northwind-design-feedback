@@ -1,3 +1,4 @@
+import {insertionAllowed, insertionMarkup, isInsertion, validateInsertion} from "./insert.js";
 import {heroImageMarkup, isHeroImage} from "./hero-image.js";
 import {isMotion, motionSource, validateMotion} from "./motion.js";
 import {validatePatch} from "./patch.js";
@@ -5,7 +6,7 @@ import {validatePatch} from "./patch.js";
 const attr = (node, name) => node.attrs?.find((item) => item.name === name)?.value;
 const escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-export function patchSource(source, operations, {parse, parseCss, generateCss, supports}) {
+function indexSource(source,parse) {
   const tree = parse(source, {sourceCodeLocationInfo:true});
   const targets = new Map();
   function visit(node) {
@@ -17,6 +18,27 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
     node.childNodes?.forEach(visit);
   }
   visit(tree);
+  return targets;
+}
+
+export function patchSource(source, operations, {parse, parseCss, generateCss, supports}) {
+  let targets = indexSource(source,parse);
+  for (const batch of operations) {
+    if (!Array.isArray(batch) || !batch.length) throw new Error("Invalid edit batch.");
+    for (const raw of batch.filter(isInsertion)) {
+      const {target,insert} = validateInsertion(raw);
+      const anchor = targets.get(target)?.node;
+      if (!anchor || targets.has(insert.id) || !insertionAllowed(anchor,insert,(node) => node.tagName,(node) => node.parentNode)) {
+        throw new Error("The element cannot be inserted at that location.");
+      }
+      const location = anchor.sourceCodeLocation;
+      const offsets = {before:location.startOffset,after:location.endOffset,"inside-start":location.startTag.endOffset,"inside-end":location.endTag?.startOffset};
+      const offset = offsets[insert.position];
+      if (offset === undefined) throw new Error("The insertion anchor has no matching source tag.");
+      source = source.slice(0,offset) + insertionMarkup(insert) + source.slice(offset);
+      targets = indexSource(source,parse);
+    }
+  }
 
   const combined = new Map();
   const motions = new Map();
@@ -25,6 +47,7 @@ export function patchSource(source, operations, {parse, parseCss, generateCss, s
     if (!Array.isArray(batch) || !batch.length) throw new Error("Invalid edit batch.");
     const ordinary = [];
     for (const operation of batch) {
+      if (isInsertion(operation)) continue;
       if (isMotion(operation)) {
         const {target,motion} = validateMotion(operation);
         if (!targets.has(target)) throw new Error("The animated element is absent from source.");

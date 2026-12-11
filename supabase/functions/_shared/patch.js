@@ -2,7 +2,11 @@ export const properties = [
   "color", "background-color", "font-size", "font-weight", "font-family",
   "font-style", "line-height", "letter-spacing", "text-align", "text-transform",
   "text-decoration", "padding", "margin", "gap", "border-radius",
-  "box-shadow", "display", "visibility", "opacity", "max-width"
+  "box-shadow", "display", "visibility", "opacity", "max-width", "min-width", "width",
+  "padding-top", "padding-right", "padding-bottom", "padding-left", "padding-inline", "padding-block",
+  "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-inline", "margin-block",
+  "row-gap", "column-gap", "grid-template-columns", "grid-template-rows", "grid-column", "grid-row",
+  "flex", "flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "order"
 ];
 const allowed = new Set(properties);
 
