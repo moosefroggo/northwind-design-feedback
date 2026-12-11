@@ -113,9 +113,29 @@ function interpretLocal(feedback, targetEl) {
   return { css: css, text: null, summary: "Local: " + matched.join(", "), rawKeys: Object.keys(css), localRules: matched };
 }
 
+const valueRequest = /^(?:change|set|update) (?:the )?value to (.+)$/i;
+
+export function statValueTarget(command, element) {
+  if (!valueRequest.test(command)) return null;
+  if (element.dataset.kind === "stat-value") return element;
+  return element.dataset.kind === "stat" ? element.querySelector(':scope > [data-kind="stat-value"]') : null;
+}
+
+function statValuePatch(command, element) {
+  const field = statValueTarget(command, element);
+  if (!field) return null;
+  const candidate = command.match(valueRequest)[1].trim();
+  const quoted = candidate.match(/^["“]([^"”]{1,80})["”][.!]?$/);
+  const numeric = candidate.match(/^([+-]?\d[\d,]*(?:\.\d+)?(?:[%+]|\s(?:s|min|h|hours?|days?|seconds?|minutes?))?)[.!]?$/i);
+  const value = quoted?.[1] ?? numeric?.[1];
+  return value === undefined ? null : [{target:field.dataset.eid,text:value}];
+}
+
 // The local route accepts one complete instruction. Other feedback goes through the planner.
 export function localPatch(feedback, element) {
   const command = feedback.trim();
+  const statValue = statValuePatch(command, element);
+  if (statValue) return statValue;
   const text = command.match(/^(?:change (?:the )?(?:text|copy|label|headline) to|rename (?:it )?to) ["“]([^"”]+)["”][.!]?$/i);
   if (text && element.childElementCount === 0) return [{target:element.dataset.eid, text:text[1]}];
   const singleStyle = /^(?:(?:make (?:it|this|the (?:text|button|headline|section))|use|set it to) )?(?:(?:much |way )?bigger|larger|big|huge|(?:much |a little )?smaller|tiny|bolder|bold|italic|underline|uppercase|all caps|lowercase|title case|(?:a )?(?:sans[- ]serif|serif|monospace)(?: font)?|rounder(?: corners)?|more rounded|square corners|sharp corners|(?:background )?(?:darker|lighter|brighter)|center(?: it| text)?|centered|left align|right align|more spacing|less spacing|tighter spacing|more compact|add a shadow|no shadow|remove (?:the )?shadow|stand out)[.!]?$/i;
