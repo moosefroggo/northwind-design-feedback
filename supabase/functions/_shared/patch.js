@@ -6,6 +6,7 @@ export const properties = [
 ];
 const allowed = new Set(properties);
 
+/** @param {(property: string, value: string) => boolean} supports */
 export function validatePatch(value, targets, supports = () => true) {
   if (!Array.isArray(value) || value.length === 0 || value.length > 8) throw new Error("Expected 1–8 changes.");
   return value.map((entry) => {
