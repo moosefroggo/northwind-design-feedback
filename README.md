@@ -25,7 +25,7 @@ Use Node 22. Run `npm ci` and `npm run dev`. Run `npm run build` to produce the 
 | `GITHUB_REPO` | `moosefroggo/northwind-design-feedback` for the current demo |
 | `GITHUB_TOKEN` | Fine-grained token for this repository with Contents read/write |
 | `GITHUB_BRANCH` | `design-edits` by default |
-| `GITHUB_BASE_COMMIT` | `0880d9a38e53afd254d8b5eb1096bcdf04266ef5` for the current demo |
+| `GITHUB_BASE_COMMIT` | `7314e3598790fb1815d921e04f6831683593d8bc` for the current demo |
 
 5. Run `npx supabase functions deploy generate-patch --project-ref gmycafxjdfytpuyjviom` and `npx supabase functions deploy save-to-code --project-ref gmycafxjdfytpuyjviom` after signing in with the Supabase CLI. Both functions authenticate users with Supabase Auth inside the handler.
 6. Open the editor twice with the same session link. Verify a rule-based edit, a hosted model edit, and a GitHub commit via **Save to code**.
