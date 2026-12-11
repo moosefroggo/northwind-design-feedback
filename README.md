@@ -31,3 +31,11 @@ Use Node 22. Run `npm ci` and `npm run dev`. Run `npm run build` to produce the 
 6. Open the editor twice with the same session link. Verify a rule-based edit, a hosted model edit, and a GitHub commit via **Save to code**.
 
 The hosted MVP supports text replacement on text-only elements and validated CSS edits on tagged elements. The writer checks that the selected GitHub branch still has the expected source before updating it. A conflict leaves the preview edits available in the Supabase session.
+
+## Source-backed motion and hero media
+
+Open the configured owner session. For custom motion, select the element and try “Animate the headline word by word on page load, and replay it when I click it.” The browser calls the Vercel function, which asks the Supabase generator to read the tagged source at `GITHUB_BASE_COMMIT` and write CSS and JavaScript. Vercel serves the draft in a short-lived sandbox. Close the preview and inspect **Changelog → View source changes** before saving. **Preview motion** creates a fresh preview from the stored revision.
+
+Deploy `generate-motion` alongside the other Edge Functions and apply `202612100002_motion_author.sql`. For a new deployment, configure the preview API’s production origin and enable Vercel project OIDC for Sandbox. Set `OPENROUTER_MOTION_MODEL` in Supabase to select the code-writing model. The deployed demo uses `anthropic/claude-sonnet-4.6` for motion; the existing model still handles style and copy.
+
+“Add an image to the hero area” inserts the bundled `public/northwind-dashboard.jpg` without a model call. The asset uses an editorial Northwind analytics dashboard mockup with an off-white canvas and orange growth chart, generated with the built-in image tool.
