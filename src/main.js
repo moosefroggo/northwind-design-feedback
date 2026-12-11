@@ -3,6 +3,7 @@ import {heroImageAttributes, heroImageMarkup, isHeroImage} from "../supabase/fun
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
 import {isMotion} from "../supabase/functions/_shared/motion.js";
+import {builtInMotion, isDemoMotion, renderDemoMotion} from "./demo-motion.js";
 import {localPatch, statValueTarget} from "./rules.js";
 import "./styles.css";
 
@@ -21,7 +22,7 @@ const guestMode = pageParams.get("demo") === "1" || !pageParams.has("session");
 const guestStorage = "northwind-public-v1-" + (layoutView ? "layout" : "hero");
 if (!guestMode) document.title = "Northwind / Feedback";
 const defaultTarget = layoutView ? "layout-title" : "headline";
-let selected, hovered, user, session, channel, requestedSession, motionUrl;
+let selected, hovered, user, session, channel, requestedSession, motionPreview;
 let edits = [], busy = false, loading = !!cloud && !guestMode, syncVersion = 0;
 
 const composer = $("feedback");
@@ -125,6 +126,7 @@ frame.addEventListener("load", () => {
   const page = frame.contentDocument;
   const style = page.createElement("style");
   style.textContent = "[data-eid]{cursor:crosshair}[data-eid]:hover{outline:1px dashed #d64300;outline-offset:3px}[data-feedback-selected]{outline:2px solid #d64300;outline-offset:4px}";
+  style.id = "feedback-selection-styles";
   page.head.append(style);
   targets.clear();
   originals.clear();
@@ -142,6 +144,7 @@ frame.addEventListener("load", () => {
     else if (!busy) { closeComposer(); toggleLog(false); }
   });
   select(targets.get(defaultTarget)?.element);
+  $("feedback-guide").disabled = !selected;
   render();
 }, {once:true});
 frame.src = new URL(layoutView ? "layout.html" : "northwind.html", window.location.href).href;
@@ -187,6 +190,7 @@ function apply(patch) {
     if (element.querySelector("[data-feedback-hero-image]")) continue;
     const image = element.ownerDocument.createElement("img");
     for (const [name,value] of Object.entries(heroImageAttributes)) image.setAttribute(name,value);
+    image.src = new URL("northwind-dashboard.jpg",location.href).href;
     element.append(image);
   }
   for (const operation of stylesAndText.length ? verify(stylesAndText) : []) {
@@ -214,7 +218,7 @@ function render() {
   }
   if (targets.size > 0) for (const edit of edits) {
     try {
-      const stylesAndText = edit.patch.filter((operation) => !isMotion(operation));
+      const stylesAndText = edit.patch.filter((operation) => !isMotion(operation) && !isDemoMotion(operation));
       if (stylesAndText.length) apply(stylesAndText);
     } catch { /* Invalid historical rows cannot change the preview. */ }
   }
@@ -238,13 +242,17 @@ function render() {
       ...Object.entries(op.styles || {}).map(([k,v]) => `  ${k}: ${v};`),
       ...(op.text === undefined ? [] : ["  text = " + JSON.stringify(op.text)]),
       ...(isMotion(op) ? [op.motion.css,op.motion.script] : []),
+      ...(isDemoMotion(op) ? [`  Animation: ${op.demoMotion === "words" ? "word by word" : "fade in"}`] : []),
       ...(isHeroImage(op) ? [heroImageMarkup(op)] : []),
       ...(isInsertion(op) ? [`${op.insert.position} ${op.target}: ` + insertionMarkup(validateInsertion(op).insert)] : [])
     ].join("\n")).join("\n")
   ).join("\n\n");
   const canSave = !!(session && user && !user.is_anonymous && user.id === session.owner_id);
-  $("preview-motion").hidden = !(canSave || guestMode) || !edits.some((edit) => edit.patch.some(isMotion));
+  $("preview-motion").hidden = !(canSave || guestMode) || !edits.some((edit) => edit.patch.some((op) => isMotion(op) || isDemoMotion(op)));
   $("preview-motion").disabled = busy;
+  $("reset-demo").hidden = !guestMode || !edits.length;
+  $("reset-demo").disabled = busy;
+  for (const button of $("example-buttons").children) button.disabled = busy || !targets.has(button.dataset.target);
   $("save").hidden = guestMode;
   $("save").disabled = busy || loading || !canSave || edits.length <= session?.saved_revision;
   $("apply").disabled = loading || busy || !selected;
@@ -292,7 +300,10 @@ async function openSession() {
 }
 
 async function invoke(name, body) {
-  const {data,error} = await cloud.functions.invoke(guestMode && name === "generate-patch" ? "guest-edit" : name,{body:guestMode ? {...body,guest:true} : body});
+  const {data,error} = await cloud.functions.invoke(guestMode && name === "generate-patch" ? "guest-edit" : name,{
+    body:guestMode ? {...body,guest:true} : body,
+    signal:name === "generate-patch" ? AbortSignal.timeout(28_000) : undefined
+  });
   if (!error) return data;
   const details = await error.context?.json?.().catch(() => null);
   throw new Error(details?.error || "The hosted service could not complete the request.");
@@ -307,7 +318,7 @@ async function requestMotion(action, revision, details = {}) {
   const response = await fetch(endpoint,{
     method:"POST",signal:AbortSignal.timeout(65_000),
     headers:{...(authSession ? {authorization:"Bearer " + authSession.access_token} : {}),"content-type":"application/json"},
-    body:JSON.stringify(guestMode ? {action,guest:true,view:layoutView ? "layout" : "hero",guestPatches:edits.map((edit) => edit.patch),...details}
+    body:JSON.stringify(guestMode ? {action,guest:true,view:layoutView ? "layout" : "hero",guestPatches:edits.map((edit) => edit.patch.filter((operation) => !isDemoMotion(operation))).filter((patch) => patch.length),...details}
       : {action,sessionId:session.id,revision,...details})
   });
   const data = await response.json().catch(() => ({}));
@@ -316,23 +327,39 @@ async function requestMotion(action, revision, details = {}) {
   return data;
 }
 
-function openMotion(url) {
-  motionUrl = url;
+function demoMotionDocument() {
+  const page = frame.contentDocument.documentElement.cloneNode(true);
+  page.querySelector("#feedback-selection-styles")?.remove();
+  page.querySelectorAll("[data-feedback-selected]").forEach((element) => element.removeAttribute("data-feedback-selected"));
+  return renderDemoMotion("<!doctype html>" + page.outerHTML,edits.flatMap((edit) => edit.patch));
+}
+
+function loadMotion() {
+  const preview = $("motion-frame");
+  preview.removeAttribute("srcdoc");
+  preview.removeAttribute("src");
+  if (motionPreview.html) preview.srcdoc = motionPreview.html;
+  else preview.src = motionPreview.url;
+}
+
+function openMotion(preview) {
+  motionPreview = preview;
   closeComposer();
   toggleLog(false);
-  $("motion-frame").src = url;
   $("motion-stage").hidden = false;
+  loadMotion();
   $("close-motion").focus();
 }
 
 function closeMotion() {
   $("motion-stage").hidden = true;
+  $("motion-frame").removeAttribute("srcdoc");
   $("motion-frame").removeAttribute("src");
   frame.focus();
 }
 
 $("close-motion").addEventListener("click",closeMotion);
-$("restart-motion").addEventListener("click",() => { $("motion-frame").src = motionUrl; });
+$("restart-motion").addEventListener("click",loadMotion);
 
 $("preview-motion").addEventListener("click",async () => {
   if ((!session && !guestMode) || busy) return;
@@ -340,8 +367,12 @@ $("preview-motion").addEventListener("click",async () => {
   status("Preparing motion preview…");
   render();
   try {
-    const {previewUrl} = await requestMotion("replay",edits.at(-1)?.revision || 0);
-    openMotion(previewUrl);
+    const latest = edits.flatMap((edit) => edit.patch).findLast((operation) => isMotion(operation) || isDemoMotion(operation));
+    if (isDemoMotion(latest)) openMotion({html:demoMotionDocument()});
+    else {
+      const {previewUrl} = await requestMotion("replay",edits.at(-1)?.revision || 0);
+      openMotion({url:previewUrl});
+    }
     status("");
   } catch (error) { status(error.message,true); }
   finally { busy = false; render(); }
@@ -350,7 +381,7 @@ $("preview-motion").addEventListener("click",async () => {
 $("feedback").addEventListener("submit", async (event) => {
   event.preventDefault();
   const feedback = prompt.value.trim(), target = selected;
-  if (!target || !feedback || busy || loading) return;
+  if (!target || !target.isConnected || !feedback || busy || loading) return;
   const base = edits.at(-1)?.revision || 0;
   const id = crypto.randomUUID(), started = performance.now();
   busy = true;
@@ -363,18 +394,28 @@ $("feedback").addEventListener("submit", async (event) => {
     }
     const buttonRequest = feedback.match(/^(?:please )?(?:add|insert) (?:another|a|one more) button(?: (?:called|named|labeled) ["“]([^"”]{1,70})["”])?[.!]?$/i);
     const nearbyButton = buttonRequest && (target.localName === "button" ? target : [...target.querySelectorAll("button[data-eid]")].at(-1));
+    if (buttonRequest?.[1] && nearbyButton && [...nearbyButton.parentElement.querySelectorAll("button")]
+        .some((button) => button.textContent.trim().toLowerCase() === buttonRequest[1].trim().toLowerCase())) {
+      status("That button is already in this group.");
+      return;
+    }
     const buttonPatch = nearbyButton && [{
       target:nearbyButton.dataset.eid,
       insert:{id:"insert-" + crypto.randomUUID().slice(0,12),tag:"button",position:"after",text:buttonRequest[1] || "Learn more",className:nearbyButton.className || undefined}
     }];
-    let patch = heroImageRequest && targets.has("hero") ? [{target:"hero",image:"northwind-dashboard"}] : buttonPatch || localPatch(feedback,target);
+    const builtInPreview = guestMode ? builtInMotion(feedback,target) : null;
+    let patch = heroImageRequest && targets.has("hero") ? [{target:"hero",image:"northwind-dashboard"}] : buttonPatch || builtInPreview || localPatch(feedback,target);
     let route = "rule";
     let previewUrl;
-    if (patch) {
+    if (patch && !builtInPreview) {
       try {
         const before = [target.textContent,target.style.cssText];
         apply(patch);
-        if (!heroImageRequest && !buttonPatch && before[0] === target.textContent && before[1] === target.style.cssText) throw new Error();
+        if (!heroImageRequest && !buttonPatch && patch.every((operation) => operation.target === target.dataset.eid)
+            && before[0] === target.textContent && before[1] === target.style.cssText) {
+          status("That change is already applied.");
+          return;
+        }
       } catch { patch = null; }
     }
     if (!patch) {
@@ -429,13 +470,19 @@ $("feedback").addEventListener("submit", async (event) => {
     prompt.value = "";
     closeComposer();
     frame.focus();
-    if (previewUrl) {
-      openMotion(previewUrl);
-      status("Motion draft ready. Review it before saving to code.",false,true);
+    if (builtInPreview) {
+      openMotion({html:demoMotionDocument()});
+      status("Click the animated heading or use Replay.",false,true);
+    } else if (previewUrl) {
+      openMotion({url:previewUrl});
+      status(guestMode ? "Motion preview ready." : "Motion draft ready. Review it before saving to code.",false,true);
     } else status(`Preview updated in ${elapsed} ms`,false,true);
   } catch (error) {
     if (cloud && session) await refresh().catch(() => {});
-    status(error.message,true);
+    const message = error instanceof Error ? error.message : "Couldn’t apply that edit.";
+    status(guestMode && /fetch|hosted|timed out|limit|unavailable/i.test(message)
+      ? message + " Built-in edits are still available. Open Changelog for examples."
+      : message,true);
   } finally {
     busy = false;
     render();
@@ -476,6 +523,50 @@ $("credentials").addEventListener("submit",async (event) => {
   } catch (error) { $("login-status").textContent = error.message; }
   finally { if (submit) submit.disabled = false; }
 });
+$("reset-demo").addEventListener("click",() => $("reset-confirm").showModal());
+$("reset-confirm").addEventListener("close",() => {
+  if ($("reset-confirm").returnValue !== "reset") return;
+  $("reset-confirm").returnValue = "";
+  edits = [];
+  try { localStorage.removeItem(guestStorage); } catch {}
+  prompt.value = "";
+  closeComposer();
+  if (!selected?.isConnected || selected.dataset.eid.startsWith("insert-")) select(targets.get(defaultTarget)?.element);
+  render();
+  status("Demo reset.");
+});
+
+function showGuestExamples() {
+  const examples = layoutView ? [
+    ["layout-traffic","Set the padding to 28px."],
+    ["layout-metrics","Make this a two-column grid."],
+    ["layout-export",'Add another button called "Schedule report".'],
+    ["layout-title","Animate the title word by word on load, and replay it when I click it."]
+  ] : [
+    ["headline",'Change the headline to "Make better decisions."'],
+    ["hero","Add an image to the hero area."],
+    ["cta-secondary","Add another button."],
+    ["headline","Animate the headline word by word on load, and replay it when I click it."]
+  ];
+  for (const [id,command] of examples) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = command;
+    button.dataset.target = id;
+    button.disabled = !targets.has(id);
+    button.addEventListener("click",() => {
+      const target = targets.get(id)?.element;
+      if (!target || busy) return;
+      target.scrollIntoView({block:"nearest"});
+      openComposer(target);
+      prompt.value = command;
+      composer.requestSubmit();
+    });
+    $("example-buttons").append(button);
+  }
+  $("demo-examples").hidden = false;
+}
+
 $("save").addEventListener("click",async () => {
   if (!session || busy) return;
   busy = true;
@@ -511,10 +602,15 @@ if (cloud && !guestMode) {
   $("connection").textContent = guestMode ? "Guest demo · saved in this browser" : "Preview · backend setup pending";
   if (guestMode) {
     $("guest-brand").hidden = false;
+    showGuestExamples();
     $("guest-switch").href = layoutView ? "/?demo=1" : "/?demo=1&view=layout";
     $("guest-switch").textContent = layoutView ? "Try the landing page" : "Try the dashboard";
     $("guest-switch").hidden = false;
   }
-  try { edits = JSON.parse(localStorage.getItem(guestMode ? guestStorage : "northwind-preview") || "[]"); } catch { edits = []; }
+  try {
+    const saved = JSON.parse(localStorage.getItem(guestMode ? guestStorage : "northwind-preview") || "[]");
+    edits = Array.isArray(saved) ? saved.filter((edit) => edit && typeof edit.feedback === "string"
+      && Number.isInteger(edit.revision) && Array.isArray(edit.patch) && edit.patch.length && edit.patch.every(Boolean)) : [];
+  } catch { edits = []; }
   render();
 }

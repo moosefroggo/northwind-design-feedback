@@ -131,11 +131,39 @@ function statValuePatch(command, element) {
   return value === undefined ? null : [{target:field.dataset.eid,text:value}];
 }
 
+const numericSpacing = /^(?:please )?(?:set|change|make) (?:the )?((?:(?:top|right|bottom|left) )?(?:padding|margin)|(?:column |row )?gap) to (-?\d+(?:\.\d+)?)(px|rem|em|%)?[.!]?$/i;
+const columnCount = {one:1,two:2,three:3,four:4};
+
+function exactStyle(command, element) {
+  const spacing = command.match(numericSpacing);
+  if (spacing) {
+    const [,name,number,unit] = spacing;
+    const words = name.toLowerCase().split(" ");
+    if (!words.includes("margin") && Number(number) < 0) return null;
+    const property = words.length > 1 && words[1] !== "gap" ? words.reverse().join("-") : words.join("-");
+    return {[property]:number + (unit?.toLowerCase() || "px")};
+  }
+
+  const grid = command.match(/^(?:please )?(?:make (?:this|it|the grid)|set (?:this|the) grid to) (?:a )?([1-4]|one|two|three|four)(?:-| )column(?:s| grid)?[.!]?$/i);
+  if (grid && element.childElementCount > 1) {
+    const columns = columnCount[grid[1].toLowerCase()] || Number(grid[1]);
+    return {display:"grid","grid-template-columns":`repeat(${columns}, minmax(0, 1fr))`};
+  }
+
+  const color = command.match(/^(?:please )?(?:set|change) (?:the )?(text color|background color|color) to (#[\da-f]{3,8}|[a-z]{3,24})[.!]?$/i);
+  if (color && element.ownerDocument?.defaultView.CSS.supports("color",color[2])) {
+    return {[color[1].toLowerCase() === "background color" ? "background-color" : "color"]:color[2]};
+  }
+  return null;
+}
+
 // The local route accepts one complete instruction. Other feedback goes through the planner.
 export function localPatch(feedback, element) {
   const command = feedback.trim();
   const statValue = statValuePatch(command, element);
   if (statValue) return statValue;
+  const exact = exactStyle(command,element);
+  if (exact) return [{target:element.dataset.eid,styles:exact}];
   const text = command.match(/^(?:change (?:the )?(?:text|copy|label|headline) to|rename (?:it )?to) ["“]([^"”]+)["”][.!]?$/i);
   if (text && element.childElementCount === 0) return [{target:element.dataset.eid, text:text[1]}];
   const singleStyle = /^(?:(?:make (?:it|this|the (?:text|button|headline|section))|use|set it to) )?(?:(?:much |way )?bigger|larger|big|huge|(?:much |a little )?smaller|tiny|bolder|bold|italic|underline|uppercase|all caps|lowercase|title case|(?:a )?(?:sans[- ]serif|serif|monospace)(?: font)?|rounder(?: corners)?|more rounded|square corners|sharp corners|(?:background )?(?:darker|lighter|brighter)|center(?: it| text)?|centered|left align|right align|more spacing|less spacing|tighter spacing|more compact|add a shadow|no shadow|remove (?:the )?shadow|stand out)[.!]?$/i;
