@@ -3,6 +3,7 @@ import {heroImageAttributes, heroImageMarkup, isHeroImage} from "../supabase/fun
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
 import {isMotion} from "../supabase/functions/_shared/motion.js";
+import {isStatsRowIntent, isStatsRowRequest, repairGuestStatsDrafts, statsColumns, statsRowPatch} from "./demo-stats.js";
 import {builtInMotion, isDemoMotion, renderDemoMotion} from "./demo-motion.js";
 import {localPatch, statValueTarget} from "./rules.js";
 import "./styles.css";
@@ -143,6 +144,14 @@ frame.addEventListener("load", () => {
     if (target) openComposer(target,event.detail ? {x:event.clientX,y:event.clientY} : null);
     else if (!busy) { closeComposer(); toggleLog(false); }
   });
+  if (guestMode && layoutView && targets.has("layout-metrics")) {
+    const columns = currentMetricsColumns();
+    const repaired = repairGuestStatsDrafts(edits,columns);
+    if (repaired.some((edit,index) => edit !== edits[index])) {
+      edits = repaired;
+      try { localStorage.setItem(guestStorage,JSON.stringify(edits)); } catch {}
+    }
+  }
   select(targets.get(defaultTarget)?.element);
   $("feedback-guide").disabled = !selected;
   render();
@@ -152,7 +161,10 @@ frame.src = new URL(layoutView ? "layout.html" : "northwind.html", window.locati
 function verify(patch) { return validatePatch(patch, targets, (property,value) => CSS.supports(property,value)); }
 
 function registerTarget(element) {
-  targets.set(element.dataset.eid,{element,canReplaceText:element.childElementCount === 0});
+  targets.set(element.dataset.eid,{
+    element,
+    get canReplaceText() { return element.childElementCount === 0; }
+  });
   originals.set(element.dataset.eid,{style:element.getAttribute("style"),text:element.textContent});
 }
 
@@ -178,7 +190,7 @@ function apply(patch) {
   for (const operation of insertions) {
     const checked = verifyDesignPatch([operation])[0];
     const {target,insert} = checked;
-    if (targets.has(insert.id)) continue;
+    if (targets.get(insert.id)?.element.isConnected) continue;
     const anchor = targets.get(target).element;
     const locations = {"inside-start":"afterbegin","inside-end":"beforeend",before:"beforebegin",after:"afterend"};
     anchor.insertAdjacentHTML(locations[insert.position],insertionMarkup(insert));
@@ -311,6 +323,20 @@ async function invoke(name, body) {
 
 const motionRequest = /^(?:please )?(?:animate\b|(?:add|apply|create|make) (?:.{0,60} )?(?:animation|motion|fade|slide|stagger)\b|(?:fade|slide|stagger|replay)\b)|\b(?:scroll-triggered|word by word|word-by-word|on (?:page )?load|on (?:hover|click|scroll))\b/i;
 
+function currentMetricsColumns() {
+  const grid = targets.get("layout-metrics").element;
+  return statsColumns(grid.ownerDocument.defaultView.getComputedStyle(grid).gridTemplateColumns);
+}
+
+function guestPreviewBatches() {
+  const batches = [];
+  for (const edit of edits) {
+    const operations = edit.patch.filter((operation) => !isDemoMotion(operation));
+    for (let index = 0; index < operations.length; index += 8) batches.push(operations.slice(index,index+8));
+  }
+  return batches;
+}
+
 async function requestMotion(action, revision, details = {}) {
   const {data:{session:authSession}} = guestMode ? {data:{session:null}} : await cloud.auth.getSession();
   if (!guestMode && !authSession) throw new Error("Sign in to edit source.");
@@ -318,7 +344,7 @@ async function requestMotion(action, revision, details = {}) {
   const response = await fetch(endpoint,{
     method:"POST",signal:AbortSignal.timeout(65_000),
     headers:{...(authSession ? {authorization:"Bearer " + authSession.access_token} : {}),"content-type":"application/json"},
-    body:JSON.stringify(guestMode ? {action,guest:true,view:layoutView ? "layout" : "hero",guestPatches:edits.map((edit) => edit.patch.filter((operation) => !isDemoMotion(operation))).filter((patch) => patch.length),...details}
+    body:JSON.stringify(guestMode ? {action,guest:true,view:layoutView ? "layout" : "hero",guestPatches:guestPreviewBatches(),...details}
       : {action,sessionId:session.id,revision,...details})
   });
   const data = await response.json().catch(() => ({}));
@@ -403,20 +429,29 @@ $("feedback").addEventListener("submit", async (event) => {
       target:nearbyButton.dataset.eid,
       insert:{id:"insert-" + crypto.randomUUID().slice(0,12),tag:"button",position:"after",text:buttonRequest[1] || "Learn more",className:nearbyButton.className || undefined}
     }];
+    const metricsGrid = targets.get("layout-metrics")?.element;
+    const statsPatch = metricsGrid && isStatsRowRequest(feedback) ? statsRowPatch(
+      id,currentMetricsColumns(),
+      metricsGrid.querySelectorAll(':scope > [data-eid^="insert-stat-"]').length
+    ) : null;
     const builtInPreview = guestMode ? builtInMotion(feedback,target) : null;
-    let patch = heroImageRequest && targets.has("hero") ? [{target:"hero",image:"northwind-dashboard"}] : buttonPatch || builtInPreview || localPatch(feedback,target);
+    let patch = heroImageRequest && targets.has("hero") ? [{target:"hero",image:"northwind-dashboard"}]
+      : statsPatch || buttonPatch || builtInPreview || localPatch(feedback,target);
     let route = "rule";
     let previewUrl;
     if (patch && !builtInPreview) {
       try {
         const before = [target.textContent,target.style.cssText];
         apply(patch);
-        if (!heroImageRequest && !buttonPatch && patch.every((operation) => operation.target === target.dataset.eid)
+        if (!heroImageRequest && !buttonPatch && !statsPatch && patch.every((operation) => operation.target === target.dataset.eid)
             && before[0] === target.textContent && before[1] === target.style.cssText) {
           status("That change is already applied.");
           return;
         }
-      } catch { patch = null; }
+      } catch (error) {
+        if (statsPatch) throw new Error("Couldn’t add the row to the metrics grid.");
+        patch = null;
+      }
     }
     if (!patch) {
       if (!cloud) throw new Error("Hosted model setup is pending. Try “make it bigger” or “rounder corners” for now.");
@@ -449,6 +484,12 @@ $("feedback").addEventListener("submit", async (event) => {
         const valueTarget = statValueTarget(feedback, target);
         ({patch} = await invoke("generate-patch",{sessionId:session?.id,feedback,target:modelTarget.dataset.eid,elements}));
         patch = verifyDesignPatch(patch,feedback,target);
+        if (metricsGrid && isStatsRowIntent(feedback) && (
+          !patch.some((operation) => operation.target === "layout-metrics" && operation.insert)
+          || patch.some((operation) => operation.target !== "layout-metrics" || !operation.insert)
+        )) {
+          throw new Error('Try “Add one more row of stats” to append cards without changing the chart.');
+        }
         if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
           throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
         }
@@ -476,6 +517,9 @@ $("feedback").addEventListener("submit", async (event) => {
     } else if (previewUrl) {
       openMotion({url:previewUrl});
       status(guestMode ? "Motion preview ready." : "Motion draft ready. Review it before saving to code.",false,true);
+    } else if (statsPatch) {
+      metricsGrid.scrollIntoView({block:"nearest"});
+      status("Added " + statsPatch.length / 3 + " stats cards.",false,true);
     } else status(`Preview updated in ${elapsed} ms`,false,true);
   } catch (error) {
     if (cloud && session) await refresh().catch(() => {});
@@ -540,6 +584,7 @@ function showGuestExamples() {
   const examples = layoutView ? [
     ["layout-traffic","Set the padding to 28px."],
     ["layout-metrics","Make this a two-column grid."],
+    ["layout-metrics","Add one more row of stats."],
     ["layout-export",'Add another button called "Schedule report".'],
     ["layout-title","Animate the title word by word on load, and replay it when I click it."]
   ] : [
