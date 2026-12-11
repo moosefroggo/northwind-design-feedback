@@ -148,11 +148,14 @@ function registerTarget(element) {
   originals.set(element.dataset.eid,{style:element.getAttribute("style"),text:element.textContent});
 }
 
-function verifyDesignPatch(patch) {
+function verifyDesignPatch(patch,feedback = "",selection = null) {
+  const explicitPlacement = feedback.match(/\b(before|after) (?:this|the selected) (?:element|button|link|heading)\b/i);
   if (!Array.isArray(patch) || !patch.length || patch.length > 8) throw new Error("The edit was empty.");
   return patch.map((operation) => {
     if (!isInsertion(operation)) return verify([operation])[0];
-    const checked = validateInsertion(operation);
+    const checked = validateInsertion(explicitPlacement && selection ? {
+      ...operation,target:selection.dataset.eid,insert:{...operation.insert,position:explicitPlacement[1].toLowerCase()}
+    } : operation);
     const anchor = targets.get(checked.target)?.element;
     if (!anchor || !insertionAllowed(anchor,checked.insert,(node) => node.localName,(node) => node.parentElement)) {
       throw new Error("That location can’t contain the new element.");
@@ -397,7 +400,7 @@ $("feedback").addEventListener("submit", async (event) => {
         });
         const valueTarget = statValueTarget(feedback, target);
         ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:modelTarget.dataset.eid,elements}));
-        patch = verifyDesignPatch(patch);
+        patch = verifyDesignPatch(patch,feedback,target);
         if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
           throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
         }
