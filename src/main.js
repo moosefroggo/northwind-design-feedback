@@ -15,35 +15,104 @@ const originals = new Map();
 let selected, hovered, user, session, channel, requestedSession;
 let edits = [], busy = false, loading = !!cloud, syncVersion = 0;
 
-function status(text, error = false) {
-  $("status").textContent = text;
-  $("status").classList.toggle("error", error);
+const composer = $("feedback");
+const changelog = $("changelog");
+let pointer, anchor, statusTimer, positionFrame;
+
+function status(text, error = false, outside = false) {
+  const notice = composer.hidden || outside ? $("status") : $("feedback-status");
+  clearTimeout(statusTimer);
+  $("status").textContent = "";
+  $("feedback-status").textContent = "";
+  notice.textContent = text;
+  notice.classList.toggle("error", error);
+  if (notice === $("status")) statusTimer = setTimeout(() => { notice.textContent = ""; }, 3500);
+  else positionComposer();
 }
 
-function select(element, focus = false) {
+function select(element) {
   if (!element) return;
   selected?.removeAttribute("data-feedback-selected");
   selected = element;
-  element.setAttribute("data-feedback-selected", "");
+  if (!composer.hidden) element.setAttribute("data-feedback-selected", "");
   $("target").textContent = element.dataset.name || element.dataset.eid;
   $("apply").disabled = loading || busy;
-  if (focus) {
-    prompt.focus({preventScroll:true});
-    if (matchMedia("(max-width:820px)").matches) prompt.scrollIntoView({block:"nearest"});
-  }
+}
+
+function positionComposer() {
+  if (composer.hidden || !anchor) return;
+  const margin = 10, offset = 13;
+  const maxX = window.innerWidth - composer.offsetWidth - margin;
+  const maxY = window.innerHeight - composer.offsetHeight - margin;
+  const x = anchor.x + offset > maxX ? anchor.x - composer.offsetWidth - offset : anchor.x + offset;
+  const y = anchor.y + offset > maxY ? anchor.y - composer.offsetHeight - offset : anchor.y + offset;
+  composer.style.left = Math.max(margin, Math.min(maxX, x)) + "px";
+  composer.style.top = Math.max(margin, Math.min(maxY, y)) + "px";
+}
+
+function trackPointer(event) {
+  if (event.pointerType === "touch") return;
+  pointer = {x:event.clientX, y:event.clientY};
+  if (composer.hidden) return;
+  anchor = pointer;
+  if (positionFrame) return;
+  positionFrame = requestAnimationFrame(() => {
+    positionFrame = null;
+    positionComposer();
+  });
+}
+
+function toggleLog(open, focus = false) {
+  changelog.hidden = !open;
+  $("log-toggle").setAttribute("aria-expanded", String(open));
+  if (focus) $(open ? "close-log" : "log-toggle").focus();
+}
+
+function openComposer(element, point) {
+  if (!element || busy) return;
+  if (element !== selected) prompt.value = "";
+  toggleLog(false);
+  composer.hidden = false;
+  select(element);
+  const rect = element.getBoundingClientRect();
+  anchor = point || {x:rect.left + Math.min(rect.width / 2, 120),y:rect.top + Math.min(rect.height / 2, 40)};
+  status("");
+  positionComposer();
+  prompt.focus({preventScroll:true});
+}
+
+function closeComposer() {
+  composer.hidden = true;
+  selected?.removeAttribute("data-feedback-selected");
+  $("feedback-status").textContent = "";
 }
 
 function shortcut(event) {
-  if (event.key !== "/" || event.ctrlKey || event.metaKey || /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
+  if (event.key === "Escape") {
+    if (!composer.hidden && !busy) { closeComposer(); frame.focus(); }
+    else if (!changelog.hidden) toggleLog(false,true);
+    return;
+  }
+  if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey || /^(INPUT|TEXTAREA)$/.test(event.target.tagName)) return;
   event.preventDefault();
-  select(hovered || selected || targets.get("headline")?.element, true);
+  openComposer(hovered || selected || targets.get("headline")?.element, pointer);
 }
 document.addEventListener("keydown", shortcut);
+document.addEventListener("pointermove", (event) => {
+  if (!composer.contains(event.target) && !changelog.contains(event.target)) trackPointer(event);
+});
+document.addEventListener("pointerdown", (event) => {
+  if (!composer.hidden && !composer.contains(event.target) && !busy) closeComposer();
+  if (!changelog.hidden && !changelog.contains(event.target) && !$("log-toggle").contains(event.target)) toggleLog(false);
+});
+window.addEventListener("resize",positionComposer);
+$("log-toggle").addEventListener("click",() => toggleLog(changelog.hidden,true));
+$("close-log").addEventListener("click",() => toggleLog(false,true));
 
 frame.addEventListener("load", () => {
   const page = frame.contentDocument;
   const style = page.createElement("style");
-  style.textContent = "[data-eid]{cursor:crosshair}[data-eid]:hover{outline:1px dashed #936c08;outline-offset:3px}[data-feedback-selected]{outline:2px solid #88650f;outline-offset:4px}";
+  style.textContent = "[data-eid]{cursor:crosshair}[data-eid]:hover{outline:1px dashed #d64300;outline-offset:3px}[data-feedback-selected]{outline:2px solid #d64300;outline-offset:4px}";
   page.head.append(style);
   targets.clear();
   originals.clear();
@@ -51,13 +120,17 @@ frame.addEventListener("load", () => {
     targets.set(element.dataset.eid,{element,canReplaceText:element.childElementCount === 0});
     originals.set(element.dataset.eid,{style:element.getAttribute("style"),text:element.textContent});
   }
-  page.addEventListener("pointerover", (event) => { hovered = event.target.closest("[data-eid]"); });
-  page.addEventListener("pointerleave", () => { hovered = null; });
+  page.addEventListener("pointermove", (event) => {
+    trackPointer(event);
+    hovered = event.target.closest("[data-eid]");
+  });
+  page.addEventListener("pointerleave", () => { hovered = null; pointer = null; });
   page.addEventListener("keydown", shortcut);
   page.addEventListener("click", (event) => {
     const target = event.target.closest("[data-eid]");
     if (target || event.target.closest("a")) event.preventDefault();
-    if (target) select(target, true);
+    if (target) openComposer(target,event.detail ? {x:event.clientX,y:event.clientY} : null);
+    else if (!busy) { closeComposer(); toggleLog(false); }
   });
   select(targets.get("headline")?.element);
   render();
@@ -95,6 +168,9 @@ function render() {
     list.append(item);
   }
   $("empty").hidden = edits.length > 0;
+  $("change-count").hidden = edits.length === 0;
+  $("change-count").textContent = String(edits.length);
+  $("log-toggle").setAttribute("aria-label", edits.length ? `Changelog, ${edits.length} edits` : "Changelog");
   $("source").hidden = edits.length === 0;
   $("diff").textContent = edits.slice(-8).map((edit) =>
     edit.patch.map((op) => [`[data-eid="${op.target}"]`,
@@ -196,7 +272,9 @@ $("feedback").addEventListener("submit", async (event) => {
       try { localStorage.setItem("northwind-preview",JSON.stringify(edits)); } catch { /* Preview still works. */ }
     }
     prompt.value = "";
-    status(`Preview updated in ${elapsed} ms`);
+    closeComposer();
+    frame.focus();
+    status(`Preview updated in ${elapsed} ms`,false,true);
   } catch (error) {
     if (cloud && session) await refresh().catch(() => {});
     status(error.message,true);
@@ -262,7 +340,7 @@ if (cloud) {
     } catch (error) {
       $("connection").textContent = "Sync unavailable";
       $("account").hidden = false;
-      status("Local preview is ready. Sign in to connect the shared session.");
+      $("connection").textContent = "Local preview";
     } finally { loading = false; render(); }
   })();
 } else {

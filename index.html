@@ -8,39 +8,38 @@
   <link rel="icon" href="data:,">
 </head>
 <body>
-  <header class="top">
-    <div class="brand"><span class="mark" aria-hidden="true">⊞</span> Design feedback <span class="slash">/</span> <span class="project">Northwind</span></div>
-    <div class="toolbar">
-      <span id="connection">Connecting…</span>
-      <button id="share" type="button" hidden>Copy session link</button>
-      <button id="account" type="button" hidden>Sign in</button>
-    </div>
-  </header>
-  <main class="layout">
-    <section class="stage" aria-label="Page preview">
-      <iframe id="preview" title="Editable Northwind page" sandbox="allow-same-origin"></iframe>
-    </section>
-    <aside class="panel" aria-label="Feedback and changes">
-      <form id="feedback">
-        <label for="prompt">Feedback</label>
-        <div id="target">Select an element on the page</div>
-        <textarea id="prompt" maxlength="1000" rows="3" placeholder="Make it bigger" required></textarea>
-        <button class="primary" id="apply" type="submit">Apply feedback</button>
-        <p class="hint">Click an element or press <kbd>/</kbd> to edit it.</p>
-      </form>
-      <p id="status" role="status" aria-live="polite"></p>
-      <section class="changes">
-        <h2>Changes</h2>
-        <ol id="history"></ol>
-        <p id="empty">Edits appear here as you make them.</p>
-        <details id="source" hidden><summary>View source changes</summary><pre id="diff"></pre></details>
-      </section>
-      <footer class="save">
+  <main aria-label="Page preview">
+    <iframe id="preview" title="Editable Northwind page" sandbox="allow-same-origin"></iframe>
+  </main>
+  <button id="log-toggle" type="button" title="Changelog (press / to give feedback)" aria-label="Changelog" aria-controls="changelog" aria-expanded="false">
+    <span aria-hidden="true" class="log-icon"></span><span id="change-count" hidden></span>
+  </button>
+  <aside id="changelog" aria-label="Changelog" hidden>
+    <header><h2>Changelog</h2><button id="close-log" type="button" aria-label="Close changelog">×</button></header>
+    <ol id="history"></ol>
+    <p id="empty">Click an element or press <kbd>/</kbd> to make an edit.</p>
+    <details id="source" hidden><summary>View source changes</summary><pre id="diff"></pre></details>
+    <footer>
+      <div class="actions">
         <button id="save" type="button" disabled>Save to code</button>
         <a id="commit" hidden target="_blank" rel="noopener noreferrer">Open commit</a>
-      </footer>
-    </aside>
-  </main>
+      </div>
+      <div class="actions">
+        <button id="share" type="button" hidden>Copy session link</button>
+        <button id="account" type="button" hidden>Sign in</button>
+        <span id="connection">Connecting…</span>
+      </div>
+    </footer>
+  </aside>
+  <form id="feedback" aria-label="Design feedback" hidden>
+    <label id="target" for="prompt">Feedback</label>
+    <div class="composer">
+      <input id="prompt" type="text" maxlength="1000" placeholder="What should change?" autocomplete="off" required>
+      <button id="apply" type="submit" aria-label="Apply feedback" title="Apply feedback">↵</button>
+    </div>
+    <p id="feedback-status" role="status" aria-live="polite"></p>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
   <dialog id="login">
     <form id="credentials">
       <h2>Sign in to save to GitHub</h2>
