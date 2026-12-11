@@ -1,6 +1,6 @@
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
-import {localPatch} from "./rules.js";
+import {localPatch, statValueTarget} from "./rules.js";
 import "./styles.css";
 
 const $ = (id) => document.getElementById(id);
@@ -256,7 +256,13 @@ $("feedback").addEventListener("submit", async (event) => {
       status("Generating an edit…");
       const elements = [...targets].map(([id,{element,canReplaceText}]) =>
         ({id,canReplaceText,label:element.dataset.name,text:element.textContent.trim().slice(0,120)}));
-      ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:target.dataset.eid,elements}));
+      const valueTarget = statValueTarget(feedback, target);
+      const modelTarget = valueTarget || target;
+      ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:modelTarget.dataset.eid,elements}));
+      patch = verify(patch);
+      if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
+        throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
+      }
       apply(patch);
     }
     const elapsed = Math.round(performance.now() - started);
