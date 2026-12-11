@@ -46,7 +46,7 @@ export default async function handler(request,response) {
 
   let sandbox;
   try {
-    const result = await fetch(backend.supabaseUrl + "/functions/v1/generate-motion",{
+    const result = await fetch(backend.supabaseUrl + "/functions/v1/" + (input.guest === true ? "guest-motion" : "generate-motion"),{
       method:"POST",signal:AbortSignal.timeout(55_000),
       headers:{...(authorization ? {authorization} : {}),apikey:backend.supabaseKey,"content-type":"application/json"},
       body:encoded

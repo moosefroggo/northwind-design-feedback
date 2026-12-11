@@ -82,3 +82,12 @@ dialog::backdrop { background:#1e150c85 }
 }
 .motion-toolbar button { padding:4px 7px; background:none; border:0; color:inherit }
 body:has(#motion-stage:not([hidden])) #status { z-index:6 }
+
+#feedback-guide {
+  position:fixed; top:max(12px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%);
+  display:flex; align-items:center; gap:6px; padding:4px 9px; min-height:32px;
+  max-width:calc(100% - 112px); color:#282724; background:#fffcf7;
+  border:1px solid #d4c9bc; border-radius:6px; box-shadow:0 2px 8px #33251c12;
+  font-size:12px; white-space:nowrap; z-index:1;
+}
+#feedback-guide kbd { min-width:17px; text-align:center; background:#f1e8dd }

@@ -11,3 +11,9 @@ verify_jwt = false
 
 [functions.generate-motion]
 verify_jwt = false
+
+[functions.guest-edit]
+verify_jwt = false
+
+[functions.guest-motion]
+verify_jwt = false

@@ -109,6 +109,7 @@ function shortcut(event) {
   openComposer(hovered || selected || targets.get(defaultTarget)?.element, pointer);
 }
 document.addEventListener("keydown", shortcut);
+$("feedback-guide").addEventListener("click",() => openComposer(selected || targets.get(defaultTarget)?.element));
 document.addEventListener("pointermove", (event) => {
   if (!composer.contains(event.target) && !changelog.contains(event.target)) trackPointer(event);
 });
@@ -291,7 +292,7 @@ async function openSession() {
 }
 
 async function invoke(name, body) {
-  const {data,error} = await cloud.functions.invoke(name,{body:guestMode ? {...body,guest:true} : body});
+  const {data,error} = await cloud.functions.invoke(guestMode && name === "generate-patch" ? "guest-edit" : name,{body:guestMode ? {...body,guest:true} : body});
   if (!error) return data;
   const details = await error.context?.json?.().catch(() => null);
   throw new Error(details?.error || "The hosted service could not complete the request.");
