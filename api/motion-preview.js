@@ -4,11 +4,12 @@ import "../public/config.js";
 const backend = globalThis.NORTHWIND_CONFIG;
 const productionOrigin = "https://northwind-design-feedback.vercel.app";
 const localOrigin = "http://127.0.0.1:5173";
-const allowedOrigins = new Set([productionOrigin,localOrigin]);
+const publicOrigin = "https://anyone-can-design.vercel.app";
+const allowedOrigins = new Set([productionOrigin,publicOrigin,localOrigin]);
 const contentPolicy = [
   "default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline' https://fonts.googleapis.com",
   "font-src https://fonts.gstatic.com", "img-src data: " + productionOrigin, "base-uri 'none'", "form-action 'none'",
-  "frame-ancestors " + [productionOrigin,localOrigin].join(" ")
+  "frame-ancestors " + [productionOrigin,publicOrigin,localOrigin].join(" ")
 ].join("; ");
 
 function serverSource(key) {
@@ -37,17 +38,17 @@ export default async function handler(request,response) {
   if (request.method === "OPTIONS") return response.status(204).end();
   if (request.method !== "POST") return response.status(405).end();
   const authorization = request.headers.authorization;
-  if (!authorization?.startsWith("Bearer ")) return response.status(401).json({error:"Sign in to edit source."});
   const input = request.body;
   if (!input || typeof input !== "object" || Array.isArray(input)) return response.status(400).json({error:"Expected a JSON request."});
+  if (input.guest !== true && !authorization?.startsWith("Bearer ")) return response.status(401).json({error:"Sign in to edit source."});
   const encoded = JSON.stringify(input);
-  if (encoded.length > 2500) return response.status(413).json({error:"The motion request is too long."});
+  if (encoded.length > (input.guest === true ? 17500 : 2500)) return response.status(413).json({error:"The motion request is too long."});
 
   let sandbox;
   try {
     const result = await fetch(backend.supabaseUrl + "/functions/v1/generate-motion",{
       method:"POST",signal:AbortSignal.timeout(55_000),
-      headers:{authorization,apikey:backend.supabaseKey,"content-type":"application/json"},
+      headers:{...(authorization ? {authorization} : {}),apikey:backend.supabaseKey,"content-type":"application/json"},
       body:encoded
     });
     const draft = await result.json().catch(() => ({}));

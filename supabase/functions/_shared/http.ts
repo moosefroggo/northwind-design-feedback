@@ -67,3 +67,11 @@ export function sourceProject(sessionId: string) {
   }
   throw new HttpError(403,"Open a source-backed session before editing code.");
 }
+
+
+export async function consumeGuestBudget(route: "style" | "motion") {
+  const admin = createClient(secret("SUPABASE_URL"),secret("SUPABASE_SERVICE_ROLE_KEY"),{auth:{persistSession:false,autoRefreshToken:false}});
+  const {data,error} = await admin.rpc("consume_feedback_guest_budget",{request_kind:route});
+  if (error) throw new HttpError(503,"The public demo budget is temporarily unavailable.");
+  if (!data) throw new HttpError(429,"Today’s public model limit has been reached. Built-in edits still work.");
+}

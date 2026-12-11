@@ -1,17 +1,23 @@
 import {isInsertion, validateInsertion} from "../_shared/insert.js";
-import {authenticated, body, endpoint, HttpError, secret, uuid} from "../_shared/http.ts";
+import {authenticated, body, consumeGuestBudget, endpoint, HttpError, secret, uuid} from "../_shared/http.ts";
 import {properties, validatePatch} from "../_shared/patch.js";
 import {lexer} from "npm:css-tree@3.1.0";
 
 Deno.serve(endpoint(async (request) => {
-  const {client, user, admin} = await authenticated(request);
-  const {sessionId, feedback, target, elements} = await body(request);
-  if (!uuid.test(sessionId) || typeof feedback !== "string" || !feedback.trim() || feedback.length > 1000
+  const {sessionId, feedback, target, elements, guest} = await body(request);
+  if ((!guest && !uuid.test(sessionId)) || typeof feedback !== "string" || !feedback.trim() || feedback.length > 1000
       || !Array.isArray(elements) || elements.length > 32) throw new HttpError(400, "Check the feedback and selected element.");
-  const {data:session} = await client.from("feedback_sessions").select("id,owner_id").eq("id", sessionId).maybeSingle();
-  if (!session) throw new HttpError(403, "Join the session before generating an edit.");
-  if (user.email?.toLowerCase() !== secret("DEMO_OWNER_EMAIL").toLowerCase() || !user.email_confirmed_at) {
-    throw new HttpError(403, "Sign in as the demo owner to use the hosted model.");
+  if (guest === true) {
+    await consumeGuestBudget("style");
+  } else {
+    const {client,user,admin} = await authenticated(request);
+    const {data:session} = await client.from("feedback_sessions").select("id,owner_id").eq("id", sessionId).maybeSingle();
+    if (!session) throw new HttpError(403, "Join the session before generating an edit.");
+    if (user.email?.toLowerCase() !== secret("DEMO_OWNER_EMAIL").toLowerCase() || !user.email_confirmed_at) {
+      throw new HttpError(403, "Sign in as the demo owner to use the hosted model.");
+    }
+    const {data: permitted} = await admin.rpc("claim_feedback_model_request", {uid:user.id});
+    if (!permitted) throw new HttpError(429, "Wait a moment before requesting another model edit.");
   }
   const cleanElements = elements.filter((item) =>
     item && typeof item.id === "string" && /^[a-z][\w-]{0,40}$/.test(item.id)
@@ -22,8 +28,6 @@ Deno.serve(endpoint(async (request) => {
   }));
   const targets = new Map(cleanElements.map((item) => [item.id,item]));
   if (!targets.has(target)) throw new HttpError(400, "Pick an editable element.");
-  const {data: permitted} = await admin.rpc("claim_feedback_model_request", {uid:user.id});
-  if (!permitted) throw new HttpError(429, "Wait a moment before requesting another model edit.");
   const result = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method:"POST",
     headers:{authorization:`Bearer ${secret("OPENROUTER_API_KEY")}`,"content-type":"application/json"},

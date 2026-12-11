@@ -15,10 +15,14 @@ const repo = import.meta.env.VITE_GITHUB_REPO || configuration.repository;
 const cloud = url && key ? createClient(url, key) : null;
 const targets = new Map();
 const originals = new Map();
-const layoutView = new URL(location.href).searchParams.get("view") === "layout";
+const pageParams = new URL(location.href).searchParams;
+const layoutView = pageParams.get("view") === "layout";
+const guestMode = pageParams.get("demo") === "1" || !pageParams.has("session");
+const guestStorage = "northwind-public-v1-" + (layoutView ? "layout" : "hero");
+if (!guestMode) document.title = "Northwind / Feedback";
 const defaultTarget = layoutView ? "layout-title" : "headline";
 let selected, hovered, user, session, channel, requestedSession, motionUrl;
-let edits = [], busy = false, loading = !!cloud, syncVersion = 0;
+let edits = [], busy = false, loading = !!cloud && !guestMode, syncVersion = 0;
 
 const composer = $("feedback");
 const changelog = $("changelog");
@@ -238,8 +242,9 @@ function render() {
     ].join("\n")).join("\n")
   ).join("\n\n");
   const canSave = !!(session && user && !user.is_anonymous && user.id === session.owner_id);
-  $("preview-motion").hidden = !canSave || !edits.some((edit) => edit.patch.some(isMotion));
+  $("preview-motion").hidden = !(canSave || guestMode) || !edits.some((edit) => edit.patch.some(isMotion));
   $("preview-motion").disabled = busy;
+  $("save").hidden = guestMode;
   $("save").disabled = busy || loading || !canSave || edits.length <= session?.saved_revision;
   $("apply").disabled = loading || busy || !selected;
   const commit = $("commit");
@@ -286,7 +291,7 @@ async function openSession() {
 }
 
 async function invoke(name, body) {
-  const {data,error} = await cloud.functions.invoke(name,{body});
+  const {data,error} = await cloud.functions.invoke(name,{body:guestMode ? {...body,guest:true} : body});
   if (!error) return data;
   const details = await error.context?.json?.().catch(() => null);
   throw new Error(details?.error || "The hosted service could not complete the request.");
@@ -295,13 +300,14 @@ async function invoke(name, body) {
 const motionRequest = /^(?:please )?(?:animate\b|(?:add|apply|create|make) (?:.{0,60} )?(?:animation|motion|fade|slide|stagger)\b|(?:fade|slide|stagger|replay)\b)|\b(?:scroll-triggered|word by word|word-by-word|on (?:page )?load|on (?:hover|click|scroll))\b/i;
 
 async function requestMotion(action, revision, details = {}) {
-  const {data:{session:authSession}} = await cloud.auth.getSession();
-  if (!authSession) throw new Error("Sign in to edit source.");
+  const {data:{session:authSession}} = guestMode ? {data:{session:null}} : await cloud.auth.getSession();
+  if (!guestMode && !authSession) throw new Error("Sign in to edit source.");
   const endpoint = import.meta.env.DEV ? "https://northwind-design-feedback.vercel.app/api/motion-preview" : "/api/motion-preview";
   const response = await fetch(endpoint,{
     method:"POST",signal:AbortSignal.timeout(65_000),
-    headers:{authorization:"Bearer " + authSession.access_token,"content-type":"application/json"},
-    body:JSON.stringify({action,sessionId:session.id,revision,...details})
+    headers:{...(authSession ? {authorization:"Bearer " + authSession.access_token} : {}),"content-type":"application/json"},
+    body:JSON.stringify(guestMode ? {action,guest:true,view:layoutView ? "layout" : "hero",guestPatches:edits.map((edit) => edit.patch),...details}
+      : {action,sessionId:session.id,revision,...details})
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || "The motion preview is temporarily unavailable.");
@@ -328,7 +334,7 @@ $("close-motion").addEventListener("click",closeMotion);
 $("restart-motion").addEventListener("click",() => { $("motion-frame").src = motionUrl; });
 
 $("preview-motion").addEventListener("click",async () => {
-  if (!session || busy) return;
+  if ((!session && !guestMode) || busy) return;
   busy = true;
   status("Preparing motion preview…");
   render();
@@ -372,7 +378,7 @@ $("feedback").addEventListener("submit", async (event) => {
     }
     if (!patch) {
       if (!cloud) throw new Error("Hosted model setup is pending. Try “make it bigger” or “rounder corners” for now.");
-      if (!session) {
+      if (!session && !guestMode) {
         if (user) throw new Error("Couldn’t reach the shared session. Reload and try again.");
         status("Sign in to use the hosted model.",true);
         $("feedback-sign-in").hidden = false;
@@ -399,7 +405,7 @@ $("feedback").addEventListener("submit", async (event) => {
             parent:element.parentElement?.closest("[data-eid]")?.dataset.eid,tag:element.localName,className:element.className};
         });
         const valueTarget = statValueTarget(feedback, target);
-        ({patch} = await invoke("generate-patch",{sessionId:session.id,feedback,target:modelTarget.dataset.eid,elements}));
+        ({patch} = await invoke("generate-patch",{sessionId:session?.id,feedback,target:modelTarget.dataset.eid,elements}));
         patch = verifyDesignPatch(patch,feedback,target);
         if (valueTarget && !patch.some((operation) => operation.target === valueTarget.dataset.eid && operation.text !== undefined)) {
           throw new Error("The model did not update the value. Try an exact number or put the new value in quotes.");
@@ -417,7 +423,7 @@ $("feedback").addEventListener("submit", async (event) => {
       await refresh();
     } else {
       edits.push({id,revision:base+1,feedback,route,patch});
-      try { localStorage.setItem("northwind-preview",JSON.stringify(edits)); } catch { /* Preview still works. */ }
+      try { localStorage.setItem(guestMode ? guestStorage : "northwind-preview",JSON.stringify(edits)); } catch { /* Preview still works. */ }
     }
     prompt.value = "";
     closeComposer();
@@ -482,7 +488,7 @@ $("save").addEventListener("click",async () => {
   finally { busy = false; render(); }
 });
 
-if (cloud) {
+if (cloud && !guestMode) {
   (async () => {
     try {
       const current = await cloud.auth.getSession();
@@ -501,7 +507,13 @@ if (cloud) {
     } finally { loading = false; render(); }
   })();
 } else {
-  $("connection").textContent = "Preview · backend setup pending";
-  try { edits = JSON.parse(localStorage.getItem("northwind-preview") || "[]"); } catch { edits = []; }
+  $("connection").textContent = guestMode ? "Guest demo · saved in this browser" : "Preview · backend setup pending";
+  if (guestMode) {
+    $("guest-brand").hidden = false;
+    $("guest-switch").href = layoutView ? "/?demo=1" : "/?demo=1&view=layout";
+    $("guest-switch").textContent = layoutView ? "Try the landing page" : "Try the dashboard";
+    $("guest-switch").hidden = false;
+  }
+  try { edits = JSON.parse(localStorage.getItem(guestMode ? guestStorage : "northwind-preview") || "[]"); } catch { edits = []; }
   render();
 }
