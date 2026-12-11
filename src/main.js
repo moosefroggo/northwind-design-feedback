@@ -3,6 +3,7 @@ import {heroImageAttributes, heroImageMarkup, isHeroImage} from "../supabase/fun
 import {createClient} from "@supabase/supabase-js";
 import {validatePatch} from "../supabase/functions/_shared/patch.js";
 import {isMotion} from "../supabase/functions/_shared/motion.js";
+import {metricRowRedesign, metricRowRequest, selectedMetricRow} from "./metric-row.js";
 import {isStatsRowIntent, isStatsRowRequest, repairGuestStatsDrafts, statsColumns, statsRowPatch} from "./demo-stats.js";
 import {builtInMotion, isDemoMotion, renderDemoMotion} from "./demo-motion.js";
 import {localPatch, statValueTarget} from "./rules.js";
@@ -430,13 +431,16 @@ $("feedback").addEventListener("submit", async (event) => {
       insert:{id:"insert-" + crypto.randomUUID().slice(0,12),tag:"button",position:"after",text:buttonRequest[1] || "Learn more",className:nearbyButton.className || undefined}
     }];
     const metricsGrid = targets.get("layout-metrics")?.element;
+    const rowRequest = metricRowRequest(feedback);
+    const metricRow = rowRequest ? selectedMetricRow(target,metricsGrid) : [];
+    const redesignPatch = metricRow.length && !rowRequest.custom ? metricRowRedesign(metricRow) : null;
     const statsPatch = metricsGrid && isStatsRowRequest(feedback) ? statsRowPatch(
       id,currentMetricsColumns(),
       metricsGrid.querySelectorAll(':scope > [data-eid^="insert-stat-"]').length
     ) : null;
     const builtInPreview = guestMode ? builtInMotion(feedback,target) : null;
     let patch = heroImageRequest && targets.has("hero") ? [{target:"hero",image:"northwind-dashboard"}]
-      : statsPatch || buttonPatch || builtInPreview || localPatch(feedback,target);
+      : statsPatch || redesignPatch || buttonPatch || builtInPreview || localPatch(feedback,target);
     let route = "rule";
     let previewUrl;
     if (patch && !builtInPreview) {
@@ -450,6 +454,7 @@ $("feedback").addEventListener("submit", async (event) => {
         }
       } catch (error) {
         if (statsPatch) throw new Error("Couldn’t add the row to the metrics grid.");
+        if (redesignPatch) throw new Error("Couldn’t restyle those metric cards.");
         patch = null;
       }
     }
@@ -476,14 +481,29 @@ $("feedback").addEventListener("submit", async (event) => {
         for (let parent=modelTarget.parentElement?.closest("[data-eid]");parent;parent=parent.parentElement?.closest("[data-eid]")) {
           scoped.add(parent.dataset.eid);
         }
-        const elements = [...new Set([...scoped,...targets.keys()])].slice(0,32).map((id) => {
+        const rowTargets = metricRow.length ? metricRow.flatMap((card) =>
+          [card,...card.querySelectorAll("[data-eid]")].map((element) => element.dataset.eid)
+        ) : null;
+        const candidateTargets = rowTargets || [...new Set([...scoped,...targets.keys()])];
+        const elements = candidateTargets.slice(0,32).map((id) => {
           const {element,canReplaceText} = targets.get(id);
           return {id,canReplaceText,label:element.dataset.name,text:element.textContent.trim().slice(0,120),
             parent:element.parentElement?.closest("[data-eid]")?.dataset.eid,tag:element.localName,className:element.className};
         });
         const valueTarget = statValueTarget(feedback, target);
-        ({patch} = await invoke("generate-patch",{sessionId:session?.id,feedback,target:modelTarget.dataset.eid,elements}));
+        const modelFeedback = rowTargets
+          ? feedback + " Restyle every metric card in this selected visual row. Preserve the displayed labels and values."
+          : feedback;
+        ({patch} = await invoke("generate-patch",{
+          sessionId:session?.id,feedback:modelFeedback,target:rowTargets?.[0] || modelTarget.dataset.eid,elements
+        }));
         patch = verifyDesignPatch(patch,feedback,target);
+        if (rowTargets && (
+          patch.some((operation) => !rowTargets.includes(operation.target) || !operation.styles || operation.text !== undefined || operation.insert)
+          || metricRow.some((card) => !patch.some((operation) => card.contains(targets.get(operation.target)?.element)))
+        )) {
+          throw new Error('Try “redesign the entire row” to apply a consistent style to these cards.');
+        }
         if (metricsGrid && isStatsRowIntent(feedback) && (
           !patch.some((operation) => operation.target === "layout-metrics" && operation.insert)
           || patch.some((operation) => operation.target !== "layout-metrics" || !operation.insert)
@@ -517,6 +537,9 @@ $("feedback").addEventListener("submit", async (event) => {
     } else if (previewUrl) {
       openMotion({url:previewUrl});
       status(guestMode ? "Motion preview ready." : "Motion draft ready. Review it before saving to code.",false,true);
+    } else if (metricRow.length) {
+      metricRow[0].scrollIntoView({block:"nearest"});
+      status("Redesigned " + metricRow.length + (metricRow.length === 1 ? " metric card." : " metric cards."),false,true);
     } else if (statsPatch) {
       metricsGrid.scrollIntoView({block:"nearest"});
       status("Added " + statsPatch.length / 3 + " stats cards.",false,true);
@@ -585,6 +608,7 @@ function showGuestExamples() {
     ["layout-traffic","Set the padding to 28px."],
     ["layout-metrics","Make this a two-column grid."],
     ["layout-metrics","Add one more row of stats."],
+    ["layout-conversion-value","Redesign the entire row."],
     ["layout-export",'Add another button called "Schedule report".'],
     ["layout-title","Animate the title word by word on load, and replay it when I click it."]
   ] : [
